@@ -209,12 +209,17 @@ button:focus-visible { outline: 2px solid #ffe4a2; outline-offset: 2px; }
   position: absolute;
   inset: 0;
   z-index: 3;
-  display: grid;
-  place-items: center;
+  /* Flex + auto margins centre the card but keep its top reachable when it is taller than the screen. */
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
   padding: 51px 12px 15px;
   background: radial-gradient(ellipse at 50% 42%, #30191745 5%, #1e1218bf 88%);
   text-align: center;
 }
+.overlay-screen > * { margin: auto; flex: none; }
 .studio-card {
   width: min(100%, 535px);
   border: 24px solid transparent;
@@ -360,10 +365,25 @@ button:focus-visible { outline: 2px solid #ffe4a2; outline-offset: 2px; }
 }
 @media (orientation: landscape) and (max-height: 450px) {
   .playing .hint-bar { padding: 5px 7px; font-size: 12px; }
-  .studio-card { border-width: 19px; padding-block: 3px; }
-  .show-title { font-size: clamp(34px, 6vw, 55px); }
-  .studio-card .card-actions { margin-top: 9px; }
-  .tutorial-steps li + li { margin-top: 5px; }
+  /* Short landscape phones: every card must fit the height without scrolling where possible. */
+  .overlay-screen { padding: 6px 12px; }
+  .studio-card { width: min(100%, 640px); border-width: 14px; padding-block: 0; }
+  .on-air-pill { padding: 4px 8px; font-size: 9px; }
+  .show-title { font-size: clamp(22px, 10vh, 44px); margin: 5px auto 3px; }
+  .show-slogan { margin: 0 0 5px; font-size: 12px; }
+  .episode-box { padding: 5px 4px 0; }
+  .episode-name { font-size: 14px; }
+  .rules-note { margin-top: 2px; font-size: 11px; max-width: none; }
+  .studio-card .card-actions { margin-top: 6px; }
+  .card-heading { font-size: clamp(18px, 7vh, 26px); margin-bottom: 4px; }
+  .tutorial-steps { font-size: 12px; line-height: 1.25; column-count: 2; column-gap: 26px; }
+  .tutorial-steps li { break-inside: avoid; }
+  .tutorial-steps li + li { margin-top: 4px; }
+  .results-subtitle { font-size: 12px; }
+  .results-stars { padding: 2px 0; }
+}
+@media (orientation: landscape) and (max-height: 270px) {
+  .rules-note, .show-slogan { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
