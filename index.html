@@ -26,15 +26,17 @@
       <div id="hud" hidden>
         <div id="feedback-toast" class="feedback-toast" aria-live="polite"></div>
 
-        <div id="hint-bar" class="hint-bar">
-          <span id="hint-text" class="hint-text"></span>
-        </div>
+        <div id="hud-dock">
+          <div id="hint-bar" class="hint-bar">
+            <span id="hint-text" class="hint-text"></span>
+          </div>
 
-        <div id="inventory-bar" class="inventory-bar" role="region">
-          <div id="inventory-title" class="inventory-title"></div>
-          <div id="inventory-slots" class="inventory-slots"></div>
+          <div id="inventory-bar" class="inventory-bar" role="region">
+            <div id="inventory-title" class="inventory-title"></div>
+            <div id="inventory-slots" class="inventory-slots"></div>
+          </div>
+          <nav id="floor-map" class="floor-map"></nav>
         </div>
-        <nav id="floor-map" class="floor-map"></nav>
       </div>
 
       <div id="screen-loading" class="overlay-screen" role="status">

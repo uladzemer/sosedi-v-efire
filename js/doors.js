@@ -10,32 +10,55 @@
     slam: { reach: 135, anticipation: .12, swing: .14, close: .19 }
   };
 
-  function closedDoor() {
-    return { phase: 'closed', amount: 0, time: 0, quiet: 0, direction: 1,
-      actor: null, style: 'walk', from: 0 };
+  function closedDoor(out = {}) {
+    out.phase = 'closed';
+    out.amount = out.time = out.quiet = out.from = 0;
+    out.direction = 1;
+    out.actor = null;
+    out.style = 'walk';
+    return out;
   }
 
   // Actors provide their sampled travel and whether their destination is across the seam.
-  function advance(door, seam, actors, dt) {
+  function advance(door, seam, actors, dt, next = {}) {
     const clear = seam.width / 2 + 34;
-    const travellers = actors.filter(actor => {
+    let leader = null;
+    let leaderDistance = Infinity;
+    let occupied = false;
+    let inside = false;
+    let crossing = false;
+    for (const actor of actors) {
+      if (actor.hidden) continue;
       const from = (seam.x - actor.previousX) * actor.direction;
       const to = (seam.x - actor.x) * actor.direction;
-      return actor.direction && (from > 0 && to <= 0 ||
-        actor.crosses && to >= 0 && to <= profiles[actor.style].reach);
-    });
-    const leader = travellers.reduce((best, actor) =>
-      !best || Math.abs(actor.x - seam.x) < Math.abs(best.x - seam.x) ? actor : best, null);
-    const occupied = actors.some(actor => Math.abs(actor.x - seam.x) < clear);
+      const distance = Math.abs(actor.x - seam.x);
+      occupied ||= distance < clear;
+      inside ||= distance <= seam.width / 2;
+      if (!actor.direction || !(from > 0 && to <= 0 || actor.crosses && to >= 0 && to <= profiles[actor.style].reach)) continue;
+      crossing ||= to <= seam.width * .26;
+      if (distance < leaderDistance) {
+        leader = actor;
+        leaderDistance = distance;
+      }
+    }
     const needsDoor = occupied || Boolean(leader);
-    if (door.phase === 'closed' && !leader &&
-      !actors.some(actor => Math.abs(actor.x - seam.x) <= seam.width / 2)) return door;
-    let next = { ...door, quiet: needsDoor ? 0 : door.quiet + dt };
+    if (door.phase === 'closed' && !leader && !inside) return door;
+    next.phase = door.phase;
+    next.amount = door.amount;
+    next.time = door.time;
+    next.quiet = needsDoor ? 0 : door.quiet + dt;
+    next.direction = door.direction;
+    next.actor = door.actor;
+    next.style = door.style;
+    next.from = door.from;
 
     if (needsDoor && (door.phase === 'closed' || door.phase === 'closing')) {
-      next = { ...next, phase: 'opening', time: 0, from: Math.max(0, door.amount),
-        actor: leader?.id ?? null, style: leader?.style ?? 'walk',
-        direction: door.amount > .07 ? door.direction : (leader?.direction || door.direction) };
+      next.phase = 'opening';
+      next.time = 0;
+      next.from = Math.max(0, door.amount);
+      next.actor = leader?.id ?? null;
+      next.style = leader?.style ?? 'walk';
+      next.direction = door.amount > .07 ? door.direction : (leader?.direction || door.direction);
     }
     const profile = profiles[next.style];
     next.time += dt;
@@ -44,7 +67,6 @@
       // The first click on a sneaking pass holds at the cracked-open pose.
       const swing = next.style !== 'sneak' ? ease(t) :
         t < .24 ? .24 * ease(t / .24) : .24 + .76 * ease(clamp((t - .49) / .51));
-      const crossing = travellers.some(actor => (seam.x - actor.x) * actor.direction <= seam.width * .26);
       next.amount = crossing ? 1 : next.from + (1 - next.from) * swing;
       if (next.amount === 1) {
         next.phase = 'open';
@@ -57,7 +79,7 @@
       const t = next.time / profile.close;
       // Slight inward over-travel at the latch followed by a damped return.
       next.amount = t < .86 ? 1 - ease(t / .86) : -.026 * Math.sin(Math.PI * clamp((t - .86) / .14));
-      if (t >= 1) return closedDoor();
+      if (t >= 1) return closedDoor(next);
     }
     return next;
   }

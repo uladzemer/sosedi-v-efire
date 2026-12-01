@@ -65,6 +65,11 @@
       chute: 'Мусоропровод'
     },
 
+    hotspotActions: {
+      pickup: 'взять', sweep: 'подмести', peel: 'достать кожуру', hide: 'спрятаться',
+      unhide: 'выйти', prank_target: 'подстроить розыгрыш'
+    },
+
     items: {
       superglue: 'Суперклей',
       broom: 'Веник с совком',

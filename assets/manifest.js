@@ -61,8 +61,8 @@ window.ASSETS = {
     "sweat_drops": "assets/fx/sweat_drops.png"
   },
   "ui": {
-    "audience_row": "assets/ui/audience_row.png",
-    "audience_row_cheer": "assets/ui/audience_row_cheer.png",
+    "audience_row": "assets/ui/audience_row_sliced.png",
+    "audience_row_cheer": "assets/ui/audience_row_cheer_sliced.png",
     "button_plate": "assets/ui/button_plate.png",
     "button_plate_pressed": "assets/ui/button_plate_pressed.png",
     "curtain_left": "assets/ui/curtain_left.png",
@@ -96,6 +96,7 @@ window.ASSETS = {
     },
     "zhora": {
       "foot": "assets/chars/zhora/foot.png",
+      "foot_bare": "assets/chars/zhora/foot_bare.png",
       "forearm": "assets/chars/zhora/forearm.png",
       "hand_fist": "assets/chars/zhora/hand_fist.png",
       "hand_grip": "assets/chars/zhora/hand_grip.png",

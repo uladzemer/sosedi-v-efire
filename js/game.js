@@ -131,6 +131,7 @@
 
   function buildMap() {
     mapEl.setAttribute('aria-label', I18N.mapLabel);
+    var roomIcons = ['⌂', '▥', '▤', '♨', '▣'];
     Logic.ZONES.forEach(function (zone, index) {
       var cell = document.createElement('button');
       cell.type = 'button';
@@ -140,6 +141,10 @@
       var name = document.createElement('span');
       name.className = 'map-name';
       name.textContent = I18N.mapRooms[index];
+      var icon = document.createElement('span');
+      icon.className = 'map-room-icon';
+      icon.textContent = roomIcons[index];
+      icon.setAttribute('aria-hidden', 'true');
       var markers = document.createElement('span');
       markers.className = 'map-markers';
       var player = document.createElement('span');
@@ -151,7 +156,7 @@
       armed.className = 'map-armed';
       armed.title = I18N.mapArmed;
       markers.append(player, neighbour, armed);
-      cell.append(markers, name);
+      cell.append(markers, name, icon);
       cell.addEventListener('click', function () {
         if (tutorialOpen) return;
         if (root.FloorMap.walkToRoom(Logic, state, zone.id)) {
@@ -348,6 +353,7 @@
     btnHelp.hidden = !isPlaying;
     screenResults.hidden = !isResults;
     screenTutorial.hidden = !tutorialOpen;
+    if (!isPlaying || tutorialOpen) renderer.pointer = null;
     stageWrap.classList.toggle('playing', isPlaying);
     updateStageScale();
   }
@@ -643,7 +649,8 @@
     var rect = canvas.getBoundingClientRect();
     var x = ev.clientX - rect.left;
     var y = ev.clientY - rect.top;
-    var hitId = renderer.hitTestHotspot(state, x, y);
+    renderer.setPointer(x, y, ev.pointerType);
+    var hitId = renderer.hitTestHotspot(state, x, y, ev.pointerType);
     if (hitId) {
       issueUserInteract(hitId);
     } else if (renderer.inRoom(x, y)) {
@@ -652,6 +659,13 @@
       processEvents();
     }
   });
+
+  canvas.addEventListener('pointermove', function (ev) {
+    if (tutorialOpen) return;
+    var rect = canvas.getBoundingClientRect();
+    renderer.setPointer(ev.clientX - rect.left, ev.clientY - rect.top, ev.pointerType);
+  });
+  canvas.addEventListener('pointerleave', function () { renderer.pointer = null; });
 
   // ==================== DEBUG / TEST HOOK (window.__game) ====================
   root.__game = {
