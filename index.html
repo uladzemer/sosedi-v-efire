@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>Соседи в эфире — Серия 1</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="viewport">
+    <div id="stage-wrap">
+      <canvas id="game-canvas"></canvas>
+
+      <header id="top-controls">
+        <div id="show-stats" class="show-stats" hidden>
+          <span id="hud-time" class="hud-chip"></span>
+          <span id="hud-pranks" class="hud-chip"></span>
+          <span id="hud-warnings" class="hud-chip"></span>
+          <span id="hud-rating" class="hud-chip hud-rating"></span>
+        </div>
+        <button id="btn-help" class="studio-btn" type="button" hidden>?</button>
+        <button id="btn-mute" class="studio-btn" type="button" aria-pressed="false"></button>
+      </header>
+
+      <!-- In-game HUD -->
+      <div id="hud" hidden>
+        <div id="feedback-toast" class="feedback-toast" aria-live="polite"></div>
+
+        <div id="hint-bar" class="hint-bar">
+          <span id="hint-text" class="hint-text"></span>
+        </div>
+
+        <div id="inventory-bar" class="inventory-bar" role="region">
+          <div id="inventory-title" class="inventory-title"></div>
+          <div id="inventory-slots" class="inventory-slots"></div>
+        </div>
+        <nav id="floor-map" class="floor-map"></nav>
+      </div>
+
+      <div id="screen-loading" class="overlay-screen" role="status">
+        <div class="studio-card loading-card">
+          <div id="loading-label"></div>
+          <progress id="loading-progress"></progress>
+          <span id="loading-count"></span>
+        </div>
+      </div>
+
+      <!-- Title Screen -->
+      <div id="screen-title" class="overlay-screen" hidden>
+        <div class="studio-card title-card">
+          <div class="on-air-pill">
+            <span class="on-air-dot" aria-hidden="true"></span>
+            <span id="title-on-air"></span>
+            <span class="pill-sep">•</span>
+            <span id="title-episode-label"></span>
+          </div>
+          <h1 id="title-show" class="show-title"></h1>
+          <p id="title-slogan" class="show-slogan"></p>
+          <div id="title-episode-box" class="episode-box">
+            <div id="title-episode-name" class="episode-name"></div>
+            <div id="title-rules-note" class="rules-note"></div>
+          </div>
+          <div class="card-actions">
+            <button id="btn-start" class="btn-primary" type="button"></button>
+            <button id="btn-how-to-play" class="btn-secondary" type="button"></button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Short How-To-Play Overlay -->
+      <div id="screen-tutorial" class="overlay-screen" hidden>
+        <div class="studio-card tutorial-card">
+          <h2 id="tutorial-title" class="card-heading"></h2>
+          <ol id="tutorial-steps" class="tutorial-steps"></ol>
+          <div class="card-actions">
+            <button id="btn-tutorial-close" class="btn-primary" type="button"></button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Results Screen -->
+      <div id="screen-results" class="overlay-screen" hidden>
+        <div class="studio-card results-card">
+          <h2 id="results-title" class="card-heading"></h2>
+          <p id="results-subtitle" class="results-subtitle"></p>
+
+          <div id="results-stars" class="results-stars">
+            <img class="star" alt="">
+            <img class="star" alt="">
+            <img class="star" alt="">
+          </div>
+
+          <div class="results-rating-block">
+            <div id="results-rating-label" class="rating-block-label"></div>
+            <div id="results-rating-value" class="rating-block-value">0%</div>
+            <div id="results-threshold-note" class="rating-threshold-note"></div>
+          </div>
+
+          <div class="results-stats">
+            <div class="stat-item">
+              <span id="stat-pranks-label" class="stat-label"></span>
+              <span id="stat-pranks-value" class="stat-value">0 / 4</span>
+            </div>
+            <div class="stat-item">
+              <span id="stat-warnings-label" class="stat-label"></span>
+              <span id="stat-warnings-value" class="stat-value">0 / 3</span>
+            </div>
+            <div class="stat-item">
+              <span id="stat-combos-label" class="stat-label"></span>
+              <span id="stat-combos-value" class="stat-value">0</span>
+            </div>
+          </div>
+
+          <div class="card-actions">
+            <button id="btn-play-again" class="btn-primary" type="button"></button>
+            <button id="btn-to-title" class="btn-secondary" type="button"></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="assets/manifest.js"></script>
+  <script src="js/i18n.js"></script>
+  <script src="js/logic.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="assets/chars/rigs.js"></script>
+  <script src="js/puppet.js"></script>
+  <script src="js/minimap.js"></script>
+  <script src="js/doors.js"></script>
+  <script src="js/render.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>
