@@ -23,6 +23,13 @@
   var SLIP_DURATION = 1.0;
   var SCOLD_DURATION = 1.2;
   var NOTICE_GRACE_DURATION = 1.5;
+  var MEET_DISTANCE = 64;
+  var YIELD_DISTANCE = 240;
+  var DOOR_CLEAR = PARTITION_WIDTH / 2 + 38;
+  var WAIT_CLEAR = DOOR_CLEAR + 10;
+  var DOOR_LANE = 0.48;
+  var YIELD_LANE = 0.80;
+  var LANE_CLEAR = 0.30;
 
   var ZONES = [
     { id: 'player_flat', safe: true, common: false, neighbourFlat: false },
@@ -300,6 +307,8 @@
         targetDepth: 0.35,
         pendingInteract: null,
         hiddenIn: null,
+        leavingFlat: false,
+        yielding: null,
         zone: 'player_flat',
         walkPhase: 0,
         stepAccum: 0,
@@ -474,7 +483,7 @@
     }
 
     // If already close enough, interact immediately
-    if (Math.abs(travelX(p.x) - travelX(hs.x)) <= INTERACT_DISTANCE) {
+    if (!p.yielding && Math.abs(travelX(p.x) - travelX(hs.x)) <= INTERACT_DISTANCE) {
       p.targetX = null;
       p.targetDepth = hs.depth;
       p.pendingInteract = null;
@@ -681,7 +690,59 @@
     };
     state.player.targetX = null;
     state.player.pendingInteract = null;
+    endYield(state);
     pushEvent(state, { type: 'finale_start', x: n.x });
+  }
+
+  function inNeighbourTerritory(p) {
+    var hallway = ZONES_BY_ID.hallway;
+    return ZONES_BY_ID[getZoneAtX(p.x)].neighbourFlat ||
+      (p.leavingFlat && p.x >= hallway.artX - PARTITION_WIDTH);
+  }
+
+  function trackFrontDoor(p) {
+    var hallway = ZONES_BY_ID.hallway;
+    if (p.x >= hallway.x0) p.leavingFlat = true;
+    else if (p.x < hallway.artX - PARTITION_WIDTH) p.leavingFlat = false;
+  }
+
+  function endYield(state) {
+    var p = state.player;
+    if (!p.yielding) return;
+    p.yielding = null;
+    pushEvent(state, { type: 'yield_end', x: p.x });
+  }
+
+  function updateYield(state, dt) {
+    var p = state.player;
+    var n = state.neighbour;
+    var step = ROUTINE_STEPS[n.stepIndex];
+    var walking = !state.finale && n.mode === 'routine' && step.type === 'walk';
+    // The routine updates facing on its first move after a dwell or a scold.
+    var direction = walking ? Math.sign(step.targetX - n.x) : 0;
+    var toward = (p.x - n.x) * direction > 0;
+    var distance = Math.abs(p.x - n.x);
+    // Tima can also catch up to Zhora from behind on the landing.
+    var overtaking = n.zone === 'landing' && p.targetX !== null &&
+      (n.x - p.x) * direction > 0 && (p.targetX - n.x) * direction > -MEET_DISTANCE;
+    var conflict = toward || overtaking;
+    if (p.yielding) {
+      p.yielding.elapsed += dt;
+      if (p.hiddenIn || !walking || (!conflict && distance > MEET_DISTANCE + 8) || p.yielding.elapsed >= 6) {
+        endYield(state);
+      }
+      return;
+    }
+
+    if (p.hiddenIn || inNeighbourTerritory(p) || !walking || !conflict || distance > YIELD_DISTANCE) return;
+    var seam = ZONES_BY_ID.hallway.x0;
+    var low = Math.min(n.depth, step.targetDepth, DOOR_LANE);
+    var high = Math.max(n.depth, step.targetDepth, DOOR_LANE);
+    var laneConflict = p.depth > low - LANE_CLEAR && p.depth < high + LANE_CLEAR;
+    if (seam - p.x >= WAIT_CLEAR && !laneConflict) return;
+
+    p.yielding = { x: Math.min(p.x, seam - WAIT_CLEAR), depth: YIELD_LANE, elapsed: 0 };
+    pushEvent(state, { type: 'yield_start', x: p.x });
   }
 
   function updatePlayer(state, dt) {
@@ -698,19 +759,30 @@
     }
 
     // Smoothly approach target depth
-    var depthDiff = p.targetDepth - p.depth;
+    var depthDiff = (p.yielding ? p.yielding.depth : p.targetDepth) - p.depth;
     if (Math.abs(depthDiff) > 0.002) {
       var depthStep = Math.sign(depthDiff) * Math.min(Math.abs(depthDiff), dt * 2.4);
       p.depth = clamp(p.depth + depthStep, 0.08, 0.85);
     }
 
-    if (p.targetX === null) {
+    var targetX = p.yielding ? p.yielding.x : p.targetX;
+    if (targetX === null) {
       p.zone = getZoneAtX(p.x);
       return;
     }
 
     var position = travelX(p.x);
-    var dx = travelX(p.targetX) - position;
+    var dx = travelX(targetX) - position;
+    if (p.yielding) {
+      // On the return leg, backing away from the door can step into
+      // Zhora's path. Clear his lane before moving toward him.
+      var n = state.neighbour;
+      if (dx * (n.x - p.x) > 0 && p.depth - n.depth < LANE_CLEAR) return;
+      var retreat = Math.min(Math.abs(dx), PLAYER_SPEED * dt);
+      if (retreat > 0) p.x = worldXAtTravel(position + Math.sign(dx) * retreat);
+      p.zone = getZoneAtX(p.x);
+      return;
+    }
     if (Math.abs(dx) <= INTERACT_DISTANCE * 0.5 && !p.pendingInteract) {
       p.x = p.targetX;
       p.targetX = null;
@@ -744,6 +816,7 @@
     if (Math.abs(travelX(p.targetX) - travelX(p.x)) <= 2) {
       p.x = p.targetX;
       p.targetX = null;
+      p.zone = getZoneAtX(p.x);
       if (p.pendingInteract) {
         var hid = p.pendingInteract;
         p.pendingInteract = null;
@@ -975,11 +1048,26 @@
     return !!(zoneDef && zoneDef.neighbourFlat);
   }
 
-  function handleCaught(state) {
+  function hasContact(state) {
+    return Math.abs(state.player.x - state.neighbour.x) <= MEET_DISTANCE;
+  }
+
+  function checkBump(state, hadContact, contact) {
+    if (hadContact || !contact || state.phase !== 'playing' || state.finale ||
+        state.neighbour.mode !== 'routine' || state.player.hiddenIn || !inNeighbourTerritory(state.player)) {
+      return false;
+    }
+    handleCaught(state, 'bump');
+    return true;
+  }
+
+  function handleCaught(state, reason) {
     var p = state.player;
     var n = state.neighbour;
     var caughtX = p.x;
-    var caughtZone = p.zone;
+    var caughtZone = getZoneAtX(caughtX);
+    var depth = p.depth;
+    var facing = p.facing;
 
     state.warnings += 1;
     state.comboCount = 0;
@@ -995,6 +1083,8 @@
     p.hiddenIn = null;
     p.facing = 1;
     p.zone = 'player_flat';
+    p.leavingFlat = false;
+    endYield(state);
 
     n.mode = 'scold';
     n.scoldTimer = SCOLD_DURATION;
@@ -1003,10 +1093,14 @@
 
     pushEvent(state, {
       type: 'caught',
+      reason: reason,
       warnings: state.warnings,
       maxWarnings: MAX_WARNINGS,
       rating: state.rating,
       x: caughtX,
+      depth: depth,
+      facing: facing,
+      nx: n.x,
       zone: caughtZone
     });
 
@@ -1026,7 +1120,13 @@
       state.timeLeft = Math.max(0, state.timeLeft - dt);
     }
 
+    var hadContact = hasContact(state);
+    trackFrontDoor(state.player);
+    updateYield(state, dt);
     updatePlayer(state, dt);
+    trackFrontDoor(state.player);
+    var contact = hasContact(state);
+    if (checkBump(state, hadContact, contact)) return;
 
     // Check visibility/notice grace period before advancing neighbour routine
     var n = state.neighbour;
@@ -1039,7 +1139,7 @@
       n.noticeTimer += dt;
       if (n.noticeTimer + 1e-9 >= NOTICE_GRACE_DURATION) {
         n.noticeTimer = 0;
-        handleCaught(state);
+        handleCaught(state, 'seen');
         return;
       }
     } else {
@@ -1048,13 +1148,14 @@
         pushEvent(state, { type: 'notice_cancelled', x: n.x, zone: n.zone });
       }
       updateNeighbour(state, dt);
+      if (checkBump(state, hadContact || contact, hasContact(state))) return;
       if (canNeighbourSeePlayer(state)) {
         n.facing = state.player.x >= n.x ? 1 : -1;
         n.noticeTimer = dt;
         pushEvent(state, { type: 'noticed', x: n.x, zone: n.zone });
         if (n.noticeTimer + 1e-9 >= NOTICE_GRACE_DURATION) {
           n.noticeTimer = 0;
-          handleCaught(state);
+          handleCaught(state, 'seen');
           return;
         }
       }
@@ -1062,6 +1163,7 @@
 
     // Check 5-minute air timer expiration
     if (!state.finale && state.timeLeft <= 0 && state.phase === 'playing') {
+      endYield(state);
       state.phase = 'results';
       state.endReason = 'timeout';
       state.result = buildResult(state);
@@ -1113,6 +1215,9 @@
     RATING_COMBO_BONUS: RATING_COMBO_BONUS,
     RATING_FINALE_BONUS: RATING_FINALE_BONUS,
     NOTICE_GRACE_DURATION: NOTICE_GRACE_DURATION,
+    MEET_DISTANCE: MEET_DISTANCE,
+    DOOR_CLEAR: DOOR_CLEAR,
+    YIELD_LANE: YIELD_LANE,
     ZONES: ZONES,
     ZONES_BY_ID: ZONES_BY_ID,
     HOTSPOTS: HOTSPOTS,

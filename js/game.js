@@ -29,7 +29,7 @@
   var btnPlayAgain = document.getElementById('btn-play-again');
   var btnToTitle = document.getElementById('btn-to-title');
 
-  var itemArt = { superglue: 'superglue', broom: 'broom_dustpan', trash_bag: 'trash_bag',
+  var itemArt = { superglue: 'superglue', broom: 'broom', trash_bag: 'trash_bag',
     husks: 'husks_dustpan', banana_peel: 'banana_peel' };
   var mapEl = document.getElementById('floor-map');
   var statsEl = document.getElementById('show-stats');
@@ -267,6 +267,9 @@
     if (state.player.hiddenIn) {
       return I18N.hints.hiding;
     }
+    if (state.player.yielding && state.player.yielding.elapsed > 0.3) {
+      return I18N.hints.yielding;
+    }
     if (state.selectedItem && I18N.hints.items[state.selectedItem]) {
       return I18N.hints.items[state.selectedItem];
     }
@@ -344,8 +347,8 @@
 
   function syncScreens() {
     var isTitle = state.phase === 'title';
-    var isPlaying = state.phase === 'playing';
-    var isResults = state.phase === 'results';
+    var isResults = state.phase === 'results' && !renderer.bump;
+    var isPlaying = state.phase === 'playing' || (state.phase === 'results' && !isResults);
 
     screenTitle.hidden = !ready || !isTitle || tutorialOpen;
     statsEl.hidden = !isPlaying;
@@ -518,7 +521,7 @@
         Audio.playNeighbourGrumble(3);
         Audio.playBoo();
         renderer.triggerAudience('boo', 2.4);
-        showToast(I18N.feedback.caught, 'warn');
+        showToast(ev.reason === 'bump' ? I18N.feedback.caughtBump : I18N.feedback.caught, 'warn');
 
       } else if (ev.type === 'finale_start') {
         renderer.triggerAudience('big_laugh', 3.0);
@@ -686,7 +689,7 @@
     },
 
     listHotspots: function () {
-      var raw = Logic.listHotspots(state);
+      var raw = renderer.listHotspots(state);
       for (var i = 0; i < raw.length; i++) {
         raw[i].label = I18N.hotspots[raw[i].id] || raw[i].id;
       }
@@ -708,7 +711,7 @@
         Logic.commandWalkTo(state, hs.x, hs.depth);
         processEvents();
 
-        if (Math.abs(state.player.x - hs.x) <= 12) {
+        if (!state.player.yielding && Math.abs(state.player.x - hs.x) <= 12) {
           state.player.x = hs.x;
           state.player.targetX = null;
           state.player.zone = Logic.getZoneAtX(state.player.x);
@@ -766,6 +769,7 @@
 
       var visualDt = (state.phase === 'playing' && !tutorialOpen) ? Math.min(0.25, simDt) : realDt;
       renderer.updateVisuals(state, visualDt, realDt);
+      if (state.phase === 'results' && screenResults.hidden && !renderer.bump) syncScreens();
       renderer.doors.forEach(function (door, index) {
         mapCells[index].cell.classList.toggle('door-open', door.amount >= .125);
       });

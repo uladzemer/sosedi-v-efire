@@ -7,7 +7,7 @@
     walk: { reach: 155, anticipation: .235, swing: .14, close: .33 },
     sneak: { reach: 179, anticipation: .22, swing: .23, close: .38 },
     shove: { reach: 136, anticipation: .24, swing: .20, close: .4 },
-    slam: { reach: 135, anticipation: .12, swing: .14, close: .19 }
+    slam: { reach: 135, anticipation: .205, swing: .14, close: .19 }
   };
 
   function closedDoor(out = {}) {
