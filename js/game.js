@@ -5,6 +5,7 @@
   var Render = root.GameRender;
   var Audio = root.GameAudio;
   var I18N = root.I18N;
+  var Icons = root.GameIcons;
 
 
   // DOM references
@@ -37,7 +38,21 @@
   var hudPranks = document.getElementById('hud-pranks');
   var hudWarnings = document.getElementById('hud-warnings');
   var hudRating = document.getElementById('hud-rating');
+  var hudTimeVal = null;
+  var hudPranksVal = null;
+  var hudWarningsVal = null;
+  var hudRatingVal = null;
   var mapCells = [];
+  var mapActorsEl = null;
+  var playerPortraitEl = null;
+  var playerHidingEl = null;
+  var neighbourPortraitEl = null;
+  var neighbourImgEl = null;
+  var neighbourActivityEl = null;
+  var lastNeighbourActivity = '';
+  var lastNeighbourAngry = null;
+  var lastStripState = null;
+  var portraitsPositioned = false;
   var mapKey = '';
   var statKey = '';
   var ready = false;
@@ -69,6 +84,17 @@
       // Ignore malformed URLs
     }
     return 1;
+  }
+
+  function mountChip(chipEl, iconName) {
+    chipEl.innerHTML = '';
+    if (iconName) {
+      chipEl.appendChild(Icons.createIcon(iconName, 'ui-icon-dense'));
+    }
+    var val = document.createElement('span');
+    val.className = 'hud-chip-val';
+    chipEl.appendChild(val);
+    return val;
   }
 
   function populateI18nText() {
@@ -105,7 +131,13 @@
 
     document.getElementById('loading-label').textContent = I18N.loading;
     inventoryTitleEl.parentElement.setAttribute('aria-label', I18N.inventoryTitle);
+    btnHelp.innerHTML = Icons.svgString('help');
     btnHelp.setAttribute('aria-label', I18N.buttons.help);
+    btnHelp.title = I18N.buttons.help;
+    hudTimeVal = mountChip(hudTime, 'timer');
+    hudPranksVal = mountChip(hudPranks, 'prank');
+    hudWarningsVal = mountChip(hudWarnings, 'warning');
+    hudRatingVal = mountChip(hudRating, null);
     hudTime.title = I18N.timerLabel;
     hudPranks.title = I18N.pranksLabel;
     hudWarnings.title = I18N.warningsLabel;
@@ -117,8 +149,9 @@
 
   function updateMuteButton() {
     var muted = Audio.isMuted();
-    btnMute.textContent = muted ? '🔇' : '🔊';
+    btnMute.innerHTML = Icons.svgString(muted ? 'sound_off' : 'sound_on');
     btnMute.setAttribute('aria-label', muted ? I18N.buttons.mute : I18N.buttons.unmute);
+    btnMute.title = muted ? I18N.buttons.mute : I18N.buttons.unmute;
     btnMute.classList.toggle('is-muted', muted);
     btnMute.setAttribute('aria-pressed', muted ? 'true' : 'false');
   }
@@ -127,36 +160,49 @@
     var portrait = root.innerHeight >= root.innerWidth;
     stageWrap.classList.toggle('portrait', portrait);
     renderer.resize(portrait);
+    positionPortraits(true);
   }
 
   function buildMap() {
+    mapEl.innerHTML = '';
+    mapCells = [];
     mapEl.setAttribute('aria-label', I18N.mapLabel);
-    var roomIcons = ['⌂', '▥', '▤', '♨', '▣'];
+
+    var cardsWrap = document.createElement('div');
+    cardsWrap.className = 'map-cards';
+
     Logic.ZONES.forEach(function (zone, index) {
       var cell = document.createElement('button');
       cell.type = 'button';
       cell.className = 'map-cell';
       if (index < Logic.ZONES.length - 1) cell.classList.add('has-door');
       cell.dataset.room = zone.id;
+
+      var slot = document.createElement('span');
+      slot.className = 'map-portrait-slot';
+      slot.setAttribute('aria-hidden', 'true');
+
+      var footer = document.createElement('span');
+      footer.className = 'map-footer';
+
+      var icon = document.createElement('span');
+      icon.className = 'map-room-icon';
+      icon.setAttribute('aria-hidden', 'true');
+      icon.appendChild(Icons.createIcon(Icons.ROOM_ICON_KEYS[zone.id], 'ui-icon-dense'));
+
       var name = document.createElement('span');
       name.className = 'map-name';
       name.textContent = I18N.mapRooms[index];
-      var icon = document.createElement('span');
-      icon.className = 'map-room-icon';
-      icon.textContent = roomIcons[index];
-      icon.setAttribute('aria-hidden', 'true');
-      var markers = document.createElement('span');
-      markers.className = 'map-markers';
-      var player = document.createElement('span');
-      player.className = 'map-player';
-      player.title = I18N.mapPlayer;
-      var neighbour = document.createElement('span');
-      neighbour.className = 'map-neighbour';
-      var armed = document.createElement('span');
-      armed.className = 'map-armed';
-      armed.title = I18N.mapArmed;
-      markers.append(player, neighbour, armed);
-      cell.append(markers, name, icon);
+      footer.append(icon, name);
+
+      var trapBadge = document.createElement('span');
+      trapBadge.className = 'map-trap-badge';
+      trapBadge.hidden = true;
+      trapBadge.title = I18N.mapArmed;
+      trapBadge.setAttribute('aria-hidden', 'true');
+      trapBadge.appendChild(Icons.createIcon('trap_armed', 'ui-icon-dense'));
+
+      cell.append(slot, footer, trapBadge);
       cell.addEventListener('click', function () {
         if (tutorialOpen) return;
         if (root.FloorMap.walkToRoom(Logic, state, zone.id)) {
@@ -164,17 +210,98 @@
           processEvents();
         }
       });
-      mapEl.appendChild(cell);
-      mapCells.push({ cell: cell, player: player, neighbour: neighbour, armed: armed });
+      cardsWrap.appendChild(cell);
+      mapCells.push({ cell: cell, slot: slot, trapBadge: trapBadge });
     });
+
+    mapActorsEl = document.createElement('div');
+    mapActorsEl.className = 'map-actors';
+    mapActorsEl.setAttribute('aria-hidden', 'true');
+
+    playerPortraitEl = document.createElement('div');
+    playerPortraitEl.id = 'map-portrait-player';
+    playerPortraitEl.className = 'map-portrait map-portrait-player no-anim';
+    playerPortraitEl.title = I18N.mapPlayer;
+    var playerFrame = document.createElement('span');
+    playerFrame.className = 'map-portrait-frame';
+    var playerImg = document.createElement('img');
+    playerImg.className = 'map-portrait-img';
+    playerImg.src = root.ASSETS.chars.tima.head_neutral;
+    playerImg.alt = '';
+    playerFrame.appendChild(playerImg);
+    playerHidingEl = document.createElement('span');
+    playerHidingEl.className = 'map-portrait-badge map-portrait-hiding';
+    playerHidingEl.hidden = true;
+    playerHidingEl.appendChild(Icons.createIcon('hiding', 'ui-icon-dense'));
+    playerPortraitEl.append(playerFrame, playerHidingEl);
+
+    neighbourPortraitEl = document.createElement('div');
+    neighbourPortraitEl.id = 'map-portrait-neighbour';
+    neighbourPortraitEl.className = 'map-portrait map-portrait-neighbour no-anim';
+    neighbourPortraitEl.title = I18N.mapNeighbour;
+    var neighbourFrame = document.createElement('span');
+    neighbourFrame.className = 'map-portrait-frame';
+    neighbourImgEl = document.createElement('img');
+    neighbourImgEl.className = 'map-portrait-img';
+    neighbourImgEl.src = root.ASSETS.chars.zhora.head_neutral;
+    neighbourImgEl.alt = '';
+    neighbourFrame.appendChild(neighbourImgEl);
+    neighbourActivityEl = document.createElement('span');
+    neighbourActivityEl.className = 'map-portrait-badge map-portrait-activity';
+    neighbourPortraitEl.append(neighbourFrame, neighbourActivityEl);
+
+    mapActorsEl.append(playerPortraitEl, neighbourPortraitEl);
+    mapEl.append(cardsWrap, mapActorsEl);
+
+    if (typeof root.ResizeObserver === 'function') {
+      var ro = new root.ResizeObserver(function () {
+        positionPortraits(true);
+      });
+      ro.observe(mapEl);
+    }
   }
 
-  var activityIcons = {
-    watch_tv: '📺', walk_to_kettle: '♨', boil_kettle: '♨', walk_to_bin: '▣',
-    take_bin_bag: '▣', walk_to_landing: '▣', dump_trash: '▣', walk_to_slippers: '▸',
-    put_on_slippers: '♟', walk_to_tea: '☕', drink_tea: '☕', walk_to_sofa: '📺',
-    cutaway: '◈', angry: '!!', noticed: '!', slip: '✦', scold: '!', finale_think: '💭', finale_pickup: '▣', finale_carry: '▣', finale_toss: '♥'
-  };
+  function positionPortraits(instant) {
+    if (!lastStripState || !playerPortraitEl || !neighbourPortraitEl) return;
+    var containerRect = mapEl.getBoundingClientRect();
+    if (!containerRect.width || !containerRect.height) {
+      portraitsPositioned = false;
+      return;
+    }
+    // Portraits live in the padding box; the measured rect is the border box.
+    var originX = containerRect.left + mapEl.clientLeft;
+    var originY = containerRect.top + mapEl.clientTop;
+    var slotRects = mapCells.map(function (row) { return row.slot.getBoundingClientRect(); });
+    var size = playerPortraitEl.offsetWidth || 36;
+    var pairGap = parseFloat(root.getComputedStyle(mapEl).getPropertyValue('--map-portrait-gap'));
+    if (!isFinite(pairGap)) pairGap = 4;
+    var pos = root.FloorMap.computePortraitPositions(
+      slotRects,
+      { left: originX, top: originY },
+      lastStripState.playerRoomIndex,
+      lastStripState.neighbourRoomIndex,
+      size,
+      pairGap
+    );
+
+    var snap = instant || !portraitsPositioned;
+    if (snap) {
+      playerPortraitEl.classList.add('no-anim');
+      neighbourPortraitEl.classList.add('no-anim');
+    }
+    if (pos.player) {
+      playerPortraitEl.style.transform = 'translate3d(' + pos.player.x + 'px, ' + pos.player.y + 'px, 0)';
+    }
+    if (pos.neighbour) {
+      neighbourPortraitEl.style.transform = 'translate3d(' + pos.neighbour.x + 'px, ' + pos.neighbour.y + 'px, 0)';
+    }
+    if (snap) {
+      void mapEl.offsetWidth;
+      playerPortraitEl.classList.remove('no-anim');
+      neighbourPortraitEl.classList.remove('no-anim');
+      portraitsPositioned = true;
+    }
+  }
 
   function updateStatus() {
     var seconds = Math.ceil(state.timeLeft);
@@ -182,48 +309,65 @@
     var key = [seconds, pranks, state.warnings, state.rating].join('/');
     if (key !== statKey) {
       statKey = key;
-      hudTime.textContent = '◷ ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
-      hudPranks.textContent = '✦ ' + pranks + '/' + Logic.PRANK_IDS.length;
-      hudWarnings.textContent = '! ' + state.warnings + '/' + state.maxWarnings;
-      hudRating.textContent = Math.round(state.rating) + '%';
+      hudTimeVal.textContent = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+      hudPranksVal.textContent = pranks + '/' + Logic.PRANK_IDS.length;
+      hudWarningsVal.textContent = state.warnings + '/' + state.maxWarnings;
+      hudRatingVal.textContent = Math.round(state.rating) + '%';
       hudRating.classList.toggle('is-empty', state.rating === 0);
       hudRating.style.setProperty('--rating', state.rating + '%');
     }
 
-    var n = state.neighbour;
-    var step = Logic.ROUTINE_STEPS[n.stepIndex];
-    var playerZone = state.player.zone;
-    var destination = step.type === 'walk' ? Logic.getZoneAtX(step.targetX) : n.zone;
-    var headingThrough = step.type === 'walk' && n.mode === 'routine' && Logic.ZONES.some(function (zone) {
-      return zone.id === playerZone && zone.x0 <= Math.max(n.x, step.targetX) && zone.x1 >= Math.min(n.x, step.targetX);
-    });
-    var danger = !state.finale && !state.cutaway && (n.zone === playerZone || destination === playerZone || headingThrough);
-    var status = state.cutaway && state.cutaway.phase !== 'gag' ? 'cutaway' : state.finale ? 'finale_' + state.finale.stage : n.noticeTimer ? 'noticed' :
-      n.mode === 'routine' ? n.stepId : n.mode;
+    var strip = root.FloorMap.computeRoomStripState(Logic, state);
     var armedKey = Logic.PRANK_IDS.map(function (id) { return state.pranks[id].status; }).join('/');
-    key = [n.zone, playerZone, status, armedKey, danger].join('/');
+    key = [
+      strip.neighbourZone,
+      strip.playerZone,
+      strip.playerHidden ? 1 : 0,
+      strip.neighbourStatus,
+      strip.neighbourAngry ? 1 : 0,
+      armedKey,
+      strip.danger ? 1 : 0
+    ].join('/');
     if (key === mapKey) return;
     mapKey = key;
-    var armed = {};
-    Object.values(Logic.HOTSPOTS).forEach(function (spot) {
-      if (spot.prankId && state.pranks[spot.prankId].status === 'armed') armed[spot.zone] = (armed[spot.zone] || '') + '✓';
-    });
+    lastStripState = strip;
+
+    playerPortraitEl.classList.toggle('is-hidden', strip.playerHidden);
+    playerHidingEl.hidden = !strip.playerHidden;
+
+    if (lastNeighbourAngry !== strip.neighbourAngry) {
+      lastNeighbourAngry = strip.neighbourAngry;
+      neighbourImgEl.src = strip.neighbourAngry
+        ? root.ASSETS.chars.zhora.head_angry
+        : root.ASSETS.chars.zhora.head_neutral;
+      neighbourPortraitEl.classList.toggle('is-angry', strip.neighbourAngry);
+    }
+
+    var actIconKey = Icons.ACTIVITY_ICON_KEYS[strip.neighbourStatus] || 'act_walk';
+    if (lastNeighbourActivity !== actIconKey) {
+      lastNeighbourActivity = actIconKey;
+      neighbourActivityEl.innerHTML = Icons.svgString(actIconKey, 'ui-icon-dense');
+    }
+    var statusText = I18N.neighbourStatus[strip.neighbourStatus] || '';
+    neighbourPortraitEl.title = I18N.mapNeighbour + (statusText ? ' — ' + statusText : '');
+
     Logic.ZONES.forEach(function (zone, i) {
       var row = mapCells[i];
-      var isPlayer = zone.id === playerZone;
-      var isNeighbour = zone.id === n.zone;
+      var isPlayer = zone.id === strip.playerZone;
+      var isNeighbour = zone.id === strip.neighbourZone;
+      var armedCount = strip.armedByZone[zone.id] || 0;
       row.cell.classList.toggle('current', isPlayer);
-      row.cell.classList.toggle('danger', (isPlayer || isNeighbour) && danger);
-      row.player.textContent = isPlayer ? '●' : '';
-      row.neighbour.textContent = isNeighbour ? activityIcons[status] : '';
-      row.neighbour.title = isNeighbour ? I18N.neighbourStatus[status] : '';
-      row.armed.textContent = armed[zone.id] || '';
+      row.cell.classList.toggle('danger', (isPlayer || isNeighbour) && strip.danger);
+      row.cell.classList.toggle('has-trap', armedCount > 0);
+      row.trapBadge.hidden = armedCount === 0;
       var label = I18N.zones[zone.id];
       if (isPlayer) label += ' · ' + I18N.mapPlayer;
-      if (isNeighbour) label += ' · ' + I18N.mapNeighbour + ' — ' + I18N.neighbourStatus[status];
-      if (armed[zone.id]) label += ' · ' + I18N.mapArmed;
+      if (isNeighbour) label += ' · ' + I18N.mapNeighbour + (statusText ? ' — ' + statusText : '');
+      if (armedCount > 0) label += ' · ' + I18N.mapArmed;
       row.cell.setAttribute('aria-label', label);
     });
+
+    positionPortraits(false);
   }
 
   function showToast(text, kind, featured) {
@@ -361,6 +505,7 @@
     screenTutorial.hidden = !tutorialOpen;
     if (!isPlaying || tutorialOpen) renderer.pointer = null;
     stageWrap.classList.toggle('playing', isPlaying);
+    if (!isPlaying) portraitsPositioned = false;
     updateStageScale();
   }
 
@@ -425,9 +570,14 @@
     tutorialOpen = false;
     lastInventoryKey = '';
     lastHintText = '';
+    mapKey = '';
+    statKey = '';
+    portraitsPositioned = false;
+    lastStripState = null;
     clearToast();
     syncScreens();
     syncHud();
+    positionPortraits(true);
     if (playStartJingle) {
       Audio.playJingle('title');
     }

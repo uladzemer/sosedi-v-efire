@@ -52,6 +52,35 @@
     return canvas;
   }
 
+  function cacheCabinetUpperArm(image) {
+    if (!image) return null;
+    const canvas = cachedImage(image, image.width);
+    const ctx = canvas.getContext('2d');
+    // Use the original arm's coordinates for both the straight and folded cutouts.
+    ctx.scale(canvas.width / 108, canvas.height / 189);
+
+    // Tone down the baked rim light that would rotate across the painted shoulder.
+    ctx.globalCompositeOperation = 'source-atop';
+    const shade = ctx.createLinearGradient(10, 0, 48, 0);
+    shade.addColorStop(0, 'rgba(132,76,41,.48)');
+    shade.addColorStop(.35, 'rgba(132,76,41,.45)');
+    shade.addColorStop(.66, 'rgba(132,76,41,.10)');
+    shade.addColorStop(1, 'rgba(132,76,41,0)');
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, 0, 108, 189);
+
+    // Let the stationary shoulder show through the cap, then blend into the arm.
+    ctx.globalCompositeOperation = 'destination-in';
+    const feather = ctx.createLinearGradient(0, 18, 0, 87);
+    feather.addColorStop(0, 'transparent');
+    feather.addColorStop(.35, 'rgba(0,0,0,.2)');
+    feather.addColorStop(.65, 'rgba(0,0,0,.8)');
+    feather.addColorStop(1, 'black');
+    ctx.fillStyle = feather;
+    ctx.fillRect(0, 0, 108, 189);
+    return canvas;
+  }
+
   function glow(dark, light, edge) {
     const canvas = buffer(192, 192);
     const ctx = canvas.getContext('2d');
@@ -329,7 +358,6 @@
       this.sweepFarReach = { side: 'far', lean: 0, weight: 1 };
       this.sweepFloor = {};
       this.itemGrip = [0, 0];
-      this.frontFade = ZONES.map(() => 0);
       this.lampGlow = glow(0, 'rgba(255,209,121,.19)', 'rgba(255,209,121,0)');
       this.shadow = glow(0, 'rgba(32,18,17,.55)', 'rgba(32,18,17,0)');
       this.reset();
@@ -365,7 +393,6 @@
       this.reach = {};
       this.doorActors.tima = this.doorActors.zhora = null;
       this.doorShifts.tima = this.doorShifts.zhora = null;
-      this.frontFade.fill(0);
       this.frameSeconds = 0;
       this.frames.tima.actor = this.frames.zhora.actor = null;
       this.doorTemper = 0;
@@ -448,6 +475,17 @@
           }
         }
         this.actors[id] = { normal, shaded };
+        if (id === 'zhora') {
+          // The far arm still draws from the original shaded sprites.
+          this.zhoraCabinetSprites = {
+            normal: {
+              ...normal,
+              upper_arm: cacheCabinetUpperArm(normal.upper_arm),
+              upper_arm_fold: cacheCabinetUpperArm(normal.upper_arm_fold)
+            },
+            shaded
+          };
+        }
       }
     }
 
@@ -1510,7 +1548,9 @@
       }
       if (doorReach?.gripped) frame.gripTransform = ctx.getTransform();
       if (!p && puppet.name === 'cabinet') frame.binTransform = ctx.getTransform();
-      puppet.drawLayout(ctx, this.actors[id], frame.head, hand, farHand, p ? this.attachPlayer : this.attachNeighbour);
+      const sprites = id === 'zhora' && puppet.name === 'cabinet' && puppet.replacement
+        ? this.zhoraCabinetSprites : this.actors[id];
+      puppet.drawLayout(ctx, sprites, frame.head, hand, farHand, p ? this.attachPlayer : this.attachNeighbour);
       if (frame.seat) this.drawSofaArms();
       if (sweeping) this.drawBroom(frame);
       if (puppet.name === 'boil_kettle' && reach?.weight >= .93) this.drawKettleGrip(frame);
@@ -2130,30 +2170,6 @@
       ctx.restore();
     }
 
-    overlayOpacity(progress, index, behind) {
-      const delta = this.frameSeconds / .15;
-      progress[index] = Math.max(0, Math.min(1, progress[index] + (behind ? delta : -delta)));
-      return 1 - .65 * smooth(progress[index]);
-    }
-
-    behindOverlay(frame, x, y, w, h) {
-      return frame.onScreen && !frame.actor.hiddenIn &&
-        frame.actor.x + 63 > x && frame.actor.x - 63 < x + w &&
-        frame.ground >= y && frame.ground - (frame.id === 'tima' ? 221 : 245) < y + h;
-    }
-
-    markerBehindOverlay(state, x, y, w, h, margin) {
-      if (state.phase !== 'playing' || state.finale || state.cutaway) return false;
-      for (const id of hotspotIds) {
-        const markerX = this.propX(id);
-        const markerY = propY[id] - markerOffset[id];
-        if (markerX > x - margin && markerX < x + w + margin &&
-            markerY > y - margin && markerY < y + h + margin &&
-            hotspotAvailable(state, id)) return true;
-      }
-      return false;
-    }
-
     render(state) {
       const ctx = this.ctx;
       const w = this.width;
@@ -2219,26 +2235,14 @@
       const front = back === tima ? zhora : tima;
       if (back.onScreen) this.drawActor(back);
       if (front.onScreen) this.drawActor(front);
-      const margin = (this.markerRadius() + 6) / scale;
-      for (let i = 0; i < ZONES.length; i++) {
-        const zone = ZONES[i];
-        if (zone.x1 < lo - 45 || zone.x0 > hi + 45) {
-          this.overlayOpacity(this.frontFade, i, false);
-          continue;
-        }
+      // Foreground art stays solid: an actor walking behind it is simply covered.
+      for (const zone of ZONES) {
+        if (zone.x1 < lo - 45 || zone.x0 > hi + 45) continue;
         const image = this.front[zone.id];
         if (!image) continue;
         const shift = Math.max(-8, Math.min(8, (zone.artX + W / 2 - this.camera) * .032));
         const [left, top, width, height] = foreground[zone.id][1];
-        const x = zone.artX + left * W + shift;
-        const y = top * H;
-        const w = width * W;
-        const h = height * H;
-        const behind = this.behindOverlay(tima, x, y, w, h) || this.behindOverlay(zhora, x, y, w, h) ||
-          this.markerBehindOverlay(state, x, y, w, h, margin);
-        ctx.globalAlpha = this.overlayOpacity(this.frontFade, i, behind);
-        ctx.drawImage(image, x, y, w, h);
-        ctx.globalAlpha = 1;
+        ctx.drawImage(image, zone.artX + left * W + shift, top * H, width * W, height * H);
       }
       for (const zone of ZONES) {
         if (zone.x1 < lo || zone.x0 > hi) continue;
