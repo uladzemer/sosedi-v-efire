@@ -170,10 +170,10 @@
   }
 
   var activityIcons = {
-    watch_tv: '📺', walk_to_kettle: '♨', boil_kettle: '♨', walk_to_hallway_bag: '▣',
-    grab_bag: '▣', walk_to_landing: '▣', dump_trash: '▣', walk_to_slippers: '▸',
+    watch_tv: '📺', walk_to_kettle: '♨', boil_kettle: '♨', walk_to_bin: '▣',
+    take_bin_bag: '▣', walk_to_landing: '▣', dump_trash: '▣', walk_to_slippers: '▸',
     put_on_slippers: '♟', walk_to_tea: '☕', drink_tea: '☕', walk_to_sofa: '📺',
-    angry: '!!', noticed: '!', slip: '✦', scold: '!', finale_pickup: '▣', finale_carry: '▣', finale_toss: '♥'
+    cutaway: '◈', angry: '!!', noticed: '!', slip: '✦', scold: '!', finale_think: '💭', finale_pickup: '▣', finale_carry: '▣', finale_toss: '♥'
   };
 
   function updateStatus() {
@@ -197,8 +197,8 @@
     var headingThrough = step.type === 'walk' && n.mode === 'routine' && Logic.ZONES.some(function (zone) {
       return zone.id === playerZone && zone.x0 <= Math.max(n.x, step.targetX) && zone.x1 >= Math.min(n.x, step.targetX);
     });
-    var danger = !state.finale && (n.zone === playerZone || destination === playerZone || headingThrough);
-    var status = state.finale ? 'finale_' + state.finale.stage : n.noticeTimer ? 'noticed' :
+    var danger = !state.finale && !state.cutaway && (n.zone === playerZone || destination === playerZone || headingThrough);
+    var status = state.cutaway && state.cutaway.phase !== 'gag' ? 'cutaway' : state.finale ? 'finale_' + state.finale.stage : n.noticeTimer ? 'noticed' :
       n.mode === 'routine' ? n.stepId : n.mode;
     var armedKey = Logic.PRANK_IDS.map(function (id) { return state.pranks[id].status; }).join('/');
     key = [n.zone, playerZone, status, armedKey, danger].join('/');
@@ -258,6 +258,7 @@
   }
 
   function computeHintText() {
+    if (state.cutaway) return I18N.hints.cutaway;
     if (state.finale) {
       return I18N.hints.finale;
     }
@@ -295,6 +296,8 @@
 
   function syncHud() {
     updateStatus();
+    hudEl.classList.toggle('is-cutaway', Boolean(state.cutaway));
+    inventorySlotsEl.inert = Boolean(state.cutaway);
     var hint = computeHintText();
     if (hint !== lastHintText) {
       lastHintText = hint;
@@ -572,7 +575,8 @@
         });
       } else if (pendingWaiter.type === 'interact' &&
                  state.player.targetX === null &&
-                 state.player.pendingInteract !== pendingWaiter.hotspotId) {
+                 state.player.pendingInteract !== pendingWaiter.hotspotId &&
+                 state.player.action?.id !== pendingWaiter.hotspotId) {
         cancelPendingWaiter('interrupted');
       }
     }
@@ -647,7 +651,7 @@
   });
 
   canvas.addEventListener('pointerdown', function (ev) {
-    if (!ev.isPrimary || ev.button !== 0 || state.phase !== 'playing' || tutorialOpen || state.finale) return;
+    if (!ev.isPrimary || ev.button !== 0 || state.phase !== 'playing' || tutorialOpen || state.finale || state.cutaway) return;
     Audio.unlock();
     var rect = canvas.getBoundingClientRect();
     var x = ev.clientX - rect.left;
@@ -698,7 +702,7 @@
 
     goTo: function (hotspotId) {
       return new Promise(function (resolve) {
-        if (state.phase !== 'playing' || state.finale) {
+        if (state.phase !== 'playing' || state.finale || state.cutaway) {
           resolve({ ok: false, reason: 'not_playing', hotspotId: hotspotId });
           return;
         }
@@ -711,7 +715,7 @@
         Logic.commandWalkTo(state, hs.x, hs.depth);
         processEvents();
 
-        if (!state.player.yielding && Math.abs(state.player.x - hs.x) <= 12) {
+        if (!state.player.yielding && !state.player.action && Math.abs(state.player.x - hs.x) <= 12) {
           state.player.x = hs.x;
           state.player.targetX = null;
           state.player.zone = Logic.getZoneAtX(state.player.x);
@@ -730,7 +734,7 @@
 
     interact: function (hotspotId) {
       return new Promise(function (resolve) {
-        if (state.phase !== 'playing' || state.finale) {
+        if (state.phase !== 'playing' || state.finale || state.cutaway) {
           resolve({ ok: false, reason: 'not_playing', hotspotId: hotspotId });
           return;
         }
@@ -738,7 +742,7 @@
         var res = Logic.commandInteract(state, hotspotId);
         processEvents();
 
-        if (!res.ok || res.action !== 'walking') {
+        if (!res.ok || !['walking', 'acting'].includes(res.action)) {
           resolve(res);
           return;
         }

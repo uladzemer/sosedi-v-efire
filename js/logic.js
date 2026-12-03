@@ -21,6 +21,11 @@
 
   var GAG_DURATION = 3.5;
   var SLIP_DURATION = 1.0;
+  var CUTAWAY_LEAD = .85;
+  var CUTAWAY_RETURN = .85;
+  var FINALE_THINK = 1.75;
+  var BAG_TIMING = { pickup: 3 / 12, place: 5 / 12, dropStart: 10 / 12, drop: 8 / 12, toss: .5, flight: .42 };
+  var CABINET_TIMING = { open: 5 / 12, take: 9 / 12, close: 15 / 12, end: 20 / 12 };
   var SCOLD_DURATION = 1.2;
   var NOTICE_GRACE_DURATION = 1.5;
   var MEET_DISTANCE = 64;
@@ -196,8 +201,8 @@
     { id: 'watch_tv', type: 'dwell', x: roomX('living_room', 0.49), depth: 0.65, duration: 8.5, prankTrigger: 'glue_on_remote' },
     { id: 'walk_to_kettle', type: 'walk', targetX: roomX('kitchen', 0.34), targetDepth: 0.60 },
     { id: 'boil_kettle', type: 'dwell', x: roomX('kitchen', 0.34), depth: 0.60, duration: 6.0 },
-    { id: 'walk_to_hallway_bag', type: 'walk', targetX: roomX('hallway', 0.11), targetDepth: 0.50 },
-    { id: 'grab_bag', type: 'dwell', x: roomX('hallway', 0.11), depth: 0.50, duration: 4.0 },
+    { id: 'walk_to_bin', type: 'walk', targetX: HOTSPOTS.kitchen_bin.x, targetDepth: HOTSPOTS.kitchen_bin.depth },
+    { id: 'take_bin_bag', type: 'dwell', x: HOTSPOTS.kitchen_bin.x, depth: HOTSPOTS.kitchen_bin.depth, duration: CABINET_TIMING.end },
     { id: 'walk_to_landing', type: 'walk', targetX: HOTSPOTS.trash_bag.x, targetDepth: 0.42 },
     { id: 'dump_trash', type: 'dwell', x: HOTSPOTS.trash_bag.x, depth: 0.42, duration: 6.5 },
     { id: 'walk_to_slippers', type: 'walk', targetX: HOTSPOTS.slippers.x, targetDepth: 0.45 },
@@ -292,6 +297,8 @@
         superglueTaken: false,
         broomTaken: false,
         bananaTaken: false,
+        bagLocation: 'bin', // bin → neighbour → landing → player → slippers → neighbour → flight → chute
+        bagTorn: false,
         landingBagAvailable: false,
         landingHusksAvailable: false,
         kettleBoiling: false
@@ -306,6 +313,7 @@
         targetX: null,
         targetDepth: 0.35,
         pendingInteract: null,
+        action: null,
         hiddenIn: null,
         leavingFlat: false,
         yielding: null,
@@ -322,11 +330,10 @@
         depth: startStep.depth,
         facing: -1,
         zone: getZoneAtX(startStep.x),
-        mode: 'routine', // 'routine' | 'slip' | 'angry' | 'scold' | 'finale'
+        mode: 'routine', // 'routine' | 'cutaway' | 'slip' | 'angry' | 'scold' | 'finale'
         stepIndex: 0,
         stepId: startStep.id,
         stepTimer: 0,
-        bagDroppedInStep: false,
         husksDroppedInStep: false,
         carryingBag: false,
         wearingSlippers: true,
@@ -341,6 +348,8 @@
         cycleCount: 0
       },
 
+      cutaway: null,
+      finalePending: false,
       finale: null,
       events: []
     };
@@ -387,6 +396,7 @@
   }
 
   function selectItem(state, itemId) {
+    if (state.cutaway) return;
     if (itemId === null) {
       state.selectedItem = null;
       return;
@@ -394,6 +404,30 @@
     if (hasItem(state, itemId)) {
       state.selectedItem = itemId;
     }
+  }
+
+  function setBagLocation(state, location) {
+    state.world.bagLocation = location;
+    state.world.landingBagAvailable = location === 'landing';
+    state.neighbour.carryingBag = location === 'neighbour';
+  }
+
+  function cabinetState(state) {
+    var p = state.player;
+    var n = state.neighbour;
+    var actor = null;
+    var time = 0;
+    if (p.action && p.action.id === 'kitchen_bin') {
+      actor = 'tima';
+      time = p.action.time;
+    } else if (n.stepId === 'take_bin_bag' && !state.finale) {
+      actor = 'zhora';
+      time = n.stepTimer;
+    }
+    var timing = CABINET_TIMING;
+    var exposure = Math.floor((time + 1e-9) * 12) / 12;
+    var amount = clamp(Math.min(exposure / timing.open, (timing.end - exposure) / (timing.end - timing.close)), 0, 1);
+    return { actor: actor, time: time, amount: actor ? amount : 0 };
   }
 
   function isHotspotVisible(state, id) {
@@ -410,7 +444,7 @@
     if (!isHotspotVisible(state, id)) return false;
     var hs = HOTSPOTS[id];
     if (hs.kind === 'hide') return true;
-    if (id === 'kitchen_bin') return !state.world.bananaTaken;
+    if (id === 'kitchen_bin') return !state.world.bananaTaken && cabinetState(state).actor === null;
     if (id === 'seed_husks') return hasItem(state, 'broom');
     if (hs.kind === 'pickup') return true;
     if (hs.kind === 'prank_target') {
@@ -442,7 +476,7 @@
   }
 
   function commandWalkTo(state, worldX, depth) {
-    if (state.phase !== 'playing' || state.finale) return false;
+    if (state.phase !== 'playing' || state.finale || state.cutaway || state.finalePending) return false;
     var p = state.player;
     if (p.hiddenIn) {
       var prevHide = p.hiddenIn;
@@ -457,7 +491,7 @@
   }
 
   function commandInteract(state, hotspotId) {
-    if (state.phase !== 'playing' || state.finale) {
+    if (state.phase !== 'playing' || state.finale || state.cutaway || state.finalePending) {
       return { ok: false, reason: 'not_playing' };
     }
     var hs = HOTSPOTS[hotspotId];
@@ -482,12 +516,12 @@
       pushEvent(state, { type: 'unhide', hotspotId: oldHide });
     }
 
-    // If already close enough, interact immediately
-    if (!p.yielding && Math.abs(travelX(p.x) - travelX(hs.x)) <= INTERACT_DISTANCE) {
+    // Queue new commands while the current physical action finishes.
+    if (!p.action && !p.yielding && Math.abs(travelX(p.x) - travelX(hs.x)) <= INTERACT_DISTANCE) {
       p.targetX = null;
       p.targetDepth = hs.depth;
       p.pendingInteract = null;
-      return performInteraction(state, hotspotId);
+      return beginInteraction(state, hotspotId);
     }
 
     p.targetX = hs.x;
@@ -497,7 +531,38 @@
     return { ok: true, action: 'walking', hotspotId: hotspotId };
   }
 
+  function beginInteraction(state, id) {
+    var p = state.player;
+    var timing = null;
+    if (isHotspotActionable(state, id)) {
+      if (id === 'kitchen_bin') timing = [CABINET_TIMING.take, CABINET_TIMING.end];
+      if (id === 'trash_bag' && state.neighbour.zone !== 'landing') timing = [BAG_TIMING.pickup, .55];
+      if (id === 'slippers') timing = [BAG_TIMING.place, .58];
+    }
+    if (!timing) {
+      if (id === 'kitchen_bin' && cabinetState(state).actor) {
+        return { ok: false, reason: 'cabinet_busy', hotspotId: id };
+      }
+      return performInteraction(state, id);
+    }
+
+    var spot = HOTSPOTS[id];
+    p.x = spot.x;
+    p.depth = spot.depth;
+    p.zone = spot.zone;
+    p.action = { id: id, time: 0, contact: timing[0], duration: timing[1], result: null };
+    pushEvent(state, { type: 'action_start', hotspotId: id });
+    return { ok: true, action: 'acting', hotspotId: id };
+  }
+
+  function completeInteraction(state, result, id) {
+    if (result.action !== 'acting') {
+      pushEvent(state, { type: 'interaction_complete', hotspotId: id, result: result });
+    }
+  }
+
   function performInteraction(state, hotspotId) {
+    if (state.cutaway) return { ok: false, reason: 'not_playing', hotspotId: hotspotId };
     var hs = HOTSPOTS[hotspotId];
     if (!hs || !isHotspotVisible(state, hotspotId)) {
       return { ok: false, reason: 'unavailable', hotspotId: hotspotId };
@@ -559,7 +624,7 @@
         pushEvent(state, { type: 'blocked', reason: 'cantTouchNearNeighbour', hotspotId: hotspotId });
         return { ok: false, reason: 'neighbour_on_landing', hotspotId: hotspotId };
       }
-      state.world.landingBagAvailable = false;
+      setBagLocation(state, 'player');
       addItem(state, 'trash_bag');
       pushEvent(state, { type: 'pickup', itemId: 'trash_bag', hotspotId: hotspotId });
       return { ok: true, action: 'pickup', itemId: 'trash_bag', hotspotId: hotspotId };
@@ -600,6 +665,7 @@
       }
 
       removeItem(state, hs.requiredItem);
+      if (hotspotId === 'slippers') setBagLocation(state, 'slippers');
       prank.status = 'armed';
       prank.armedAt = state.elapsed;
       pushEvent(state, {
@@ -638,25 +704,60 @@
     n.gagPrankId = prankId;
     n.gagFromDwell = !!fromDwell;
     n.angerLevel = Math.min(3, countTriggeredPranks(state));
-    if (prankId === 'banana_on_floor') {
-      n.mode = 'slip';
-      n.gagTimer = SLIP_DURATION;
-    } else {
-      n.mode = 'angry';
-      n.gagTimer = GAG_DURATION;
-    }
-
-    pushEvent(state, {
-      type: 'prank_triggered',
-      prankId: prankId,
-      isCombo: isCombo,
-      comboCount: state.comboCount,
-      ratingGain: gain,
-      rating: state.rating,
-      x: n.x,
-      zone: n.zone
-    });
+    n.mode = 'cutaway';
+    state.cutaway = {
+      phase: 'lead',
+      timer: 0,
+      duration: CUTAWAY_LEAD,
+      event: {
+        type: 'prank_triggered',
+        prankId: prankId,
+        isCombo: isCombo,
+        comboCount: state.comboCount,
+        ratingGain: gain,
+        rating: state.rating,
+        x: n.x,
+        zone: n.zone
+      }
+    };
+    pushEvent(state, { type: 'cutaway_start', x: n.x });
     return true;
+  }
+
+  function finishGag(state) {
+    var n = state.neighbour;
+    var wasDwell = n.gagFromDwell;
+    n.gagFromDwell = false;
+    n.gagPrankId = null;
+    state.finalePending = countTriggeredPranks(state) === PRANK_IDS.length;
+    n.mode = 'routine';
+    if (wasDwell && !state.finalePending) advanceRoutineStep(state);
+  }
+
+  function updateCutaway(state, dt) {
+    var c = state.cutaway;
+    var n = state.neighbour;
+    c.timer += dt;
+    if (c.phase === 'gag') {
+      // Gags already contributed to the combo clock. The two new camera moves do not.
+      state.elapsed += dt;
+      if (n.gagPrankId === 'trash_in_slippers' && c.timer + 1e-9 >= 3 / 12) state.world.bagTorn = true;
+      updateNeighbour(state, dt);
+    } else if (c.timer + 1e-9 >= c.duration) {
+      if (c.phase === 'lead') {
+        var slip = n.gagPrankId === 'banana_on_floor';
+        n.mode = slip ? 'slip' : 'angry';
+        n.gagTimer = slip ? SLIP_DURATION : GAG_DURATION;
+        c.phase = 'gag';
+        c.timer = 0;
+        c.duration = GAG_DURATION;
+        pushEvent(state, c.event);
+      } else {
+        state.cutaway = null;
+        finishGag(state);
+        pushEvent(state, { type: 'cutaway_end', x: state.player.x });
+      }
+    }
   }
 
   function advanceRoutineStep(state) {
@@ -666,12 +767,17 @@
       n.cycleCount += 1;
     }
     var step = ROUTINE_STEPS[n.stepIndex];
+    if (step.id === 'walk_to_bin' && state.world.bagLocation !== 'bin') {
+      n.stepIndex += 2;
+      step = ROUTINE_STEPS[n.stepIndex];
+    }
     n.stepId = step.id;
     n.stepTimer = 0;
-    n.bagDroppedInStep = false;
     n.husksDroppedInStep = false;
     if (step.id === 'boil_kettle') {
       state.world.kettleBoiling = true;
+    } else if (step.id === 'walk_to_landing') {
+      n.wearingSlippers = false;
     } else if (step.id === 'drink_tea') {
       state.world.kettleBoiling = false;
     }
@@ -685,11 +791,11 @@
     n.gagTimer = 0;
     n.noticeTimer = 0;
     state.finale = {
-      stage: 'pickup', // 'pickup' | 'carry' | 'toss'
-      timer: 0
+      stage: 'think',
+      timer: 0,
+      bagSpot: 'slippers'
     };
-    state.player.targetX = null;
-    state.player.pendingInteract = null;
+    state.finalePending = false;
     endYield(state);
     pushEvent(state, { type: 'finale_start', x: n.x });
   }
@@ -747,6 +853,18 @@
 
   function updatePlayer(state, dt) {
     var p = state.player;
+    if (p.action) {
+      var action = p.action;
+      action.time += dt;
+      if (!action.result && action.time + 1e-9 >= action.contact) {
+        action.result = performInteraction(state, action.id);
+      }
+      if (action.time + 1e-9 >= action.duration) {
+        p.action = null;
+        completeInteraction(state, action.result, action.id);
+      }
+      return;
+    }
     if (p.caughtEffectTimer > 0) {
       p.caughtEffectTimer = Math.max(0, p.caughtEffectTimer - dt);
     }
@@ -796,8 +914,7 @@
       p.zone = getZoneAtX(p.x);
       var targetId = p.pendingInteract;
       p.pendingInteract = null;
-      var res = performInteraction(state, targetId);
-      pushEvent(state, { type: 'interaction_complete', hotspotId: targetId, result: res });
+      completeInteraction(state, beginInteraction(state, targetId), targetId);
       return;
     }
 
@@ -820,8 +937,7 @@
       if (p.pendingInteract) {
         var hid = p.pendingInteract;
         p.pendingInteract = null;
-        var res2 = performInteraction(state, hid);
-        pushEvent(state, { type: 'interaction_complete', hotspotId: hid, result: res2 });
+        completeInteraction(state, beginInteraction(state, hid), hid);
       }
     }
   }
@@ -831,24 +947,31 @@
     var f = state.finale;
     if (!f) return;
 
-    if (f.stage === 'pickup') {
-      var bagX = HOTSPOTS.trash_bag.x;
+    if (f.stage === 'think') {
+      f.timer += dt;
+      if (f.timer + 1e-9 >= FINALE_THINK) {
+        f.stage = 'pickup';
+        f.timer = 0;
+      }
+    } else if (f.stage === 'pickup') {
+      var spot = HOTSPOTS[f.bagSpot || 'trash_bag'];
+      var bagX = spot.x;
       var dx = travelX(bagX) - travelX(n.x);
       if (Math.abs(dx) > 6) {
         var dir = dx > 0 ? 1 : -1;
         n.facing = dir;
         var move = Math.min(Math.abs(dx), NEIGHBOUR_SPEED * 0.95 * dt);
         n.x = worldXAtTravel(travelX(n.x) + dir * move);
-        n.depth += (0.42 - n.depth) * Math.min(1, dt * 4);
+        n.depth += (spot.depth - n.depth) * Math.min(1, dt * 4);
         n.zone = getZoneAtX(n.x);
         n.walkPhase += dt * 7.5;
       } else {
         n.x = bagX;
         n.zone = getZoneAtX(n.x);
-        n.carryingBag = true;
-        state.world.landingBagAvailable = false;
+        n.depth = spot.depth;
         f.timer += dt;
-        if (f.timer >= 0.7) {
+        if (f.timer + 1e-9 >= BAG_TIMING.pickup) setBagLocation(state, 'neighbour');
+        if (f.timer + 1e-9 >= 0.7) {
           f.stage = 'carry';
           f.timer = 0;
         }
@@ -867,7 +990,6 @@
       } else {
         n.x = chuteX;
         n.zone = getZoneAtX(n.x);
-        n.carryingBag = false;
         f.stage = 'toss';
         f.timer = 0;
         state.rating = clamp(state.rating + RATING_FINALE_BONUS, 0, 100);
@@ -875,6 +997,8 @@
       }
     } else if (f.stage === 'toss') {
       f.timer += dt;
+      if (f.timer + 1e-9 >= BAG_TIMING.toss + BAG_TIMING.flight) setBagLocation(state, 'chute');
+      else if (f.timer + 1e-9 >= BAG_TIMING.toss) setBagLocation(state, 'flight');
       if (f.timer >= 2.2) {
         state.phase = 'results';
         state.endReason = 'finale';
@@ -904,7 +1028,7 @@
 
     if (n.mode === 'slip') {
       n.gagTimer -= dt;
-      if (n.gagTimer <= 0) {
+      if (n.gagTimer <= 1e-9) {
         n.mode = 'angry';
         n.gagTimer = GAG_DURATION - SLIP_DURATION;
       }
@@ -913,20 +1037,16 @@
 
     if (n.mode === 'angry') {
       n.gagTimer -= dt;
-      if (n.gagTimer <= 0) {
+      if (n.gagTimer <= 1e-9) {
         n.gagTimer = 0;
-        var wasDwell = n.gagFromDwell;
-        n.gagFromDwell = false;
-        n.gagPrankId = null;
-
-        if (countTriggeredPranks(state) >= PRANK_IDS.length) {
-          startFinale(state);
-          return;
-        }
-
-        n.mode = 'routine';
-        if (wasDwell) {
-          advanceRoutineStep(state);
+        if (state.cutaway) {
+          n.mode = 'cutaway';
+          state.cutaway.phase = 'return';
+          state.cutaway.timer = 0;
+          state.cutaway.duration = CUTAWAY_RETURN;
+          pushEvent(state, { type: 'cutaway_return', x: state.player.x });
+        } else {
+          finishGag(state);
         }
       }
       return;
@@ -985,19 +1105,16 @@
     n.x = step.x;
     n.depth += (step.depth - n.depth) * Math.min(1, dt * 5);
     n.zone = getZoneAtX(n.x);
+    if (step.id === 'take_bin_bag' && state.player.action?.id === 'kitchen_bin') return;
     n.stepTimer += dt;
 
     if (step.id === 'watch_tv') {
       n.facing = -1; // faces TV on the left
     } else if (step.id === 'dump_trash') {
       n.facing = -1;
-      if (!n.bagDroppedInStep && n.stepTimer >= 1.5) {
-        n.bagDroppedInStep = true;
-        n.carryingBag = false;
-        if (state.pranks.trash_in_slippers.status === 'unarmed' && !hasItem(state, 'trash_bag')) {
-          state.world.landingBagAvailable = true;
-          pushEvent(state, { type: 'neighbour_drop', what: 'trash_bag', x: HOTSPOTS.trash_bag.x });
-        }
+      if (n.carryingBag && n.stepTimer + 1e-9 >= BAG_TIMING.dropStart + BAG_TIMING.drop) {
+        setBagLocation(state, 'landing');
+        pushEvent(state, { type: 'neighbour_drop', what: 'trash_bag', x: HOTSPOTS.trash_bag.x });
       }
       if (!n.husksDroppedInStep && n.stepTimer >= 3.5) {
         n.husksDroppedInStep = true;
@@ -1006,11 +1123,10 @@
           pushEvent(state, { type: 'neighbour_drop', what: 'seed_husks', x: HOTSPOTS.seed_husks.x });
         }
       }
-    } else if (step.id === 'grab_bag') {
-      n.facing = -1;
-      n.wearingSlippers = false;
-      if (n.stepTimer >= 2.0) {
-        n.carryingBag = true;
+    } else if (step.id === 'take_bin_bag') {
+      n.facing = 1;
+      if (n.stepTimer + 1e-9 >= CABINET_TIMING.take && state.world.bagLocation === 'bin') {
+        setBagLocation(state, 'neighbour');
       }
     } else if (step.id === 'put_on_slippers') {
       n.facing = 1;
@@ -1034,7 +1150,7 @@
 
   function canNeighbourSeePlayer(state) {
     if (state.phase !== 'playing') return false;
-    if (state.finale) return false;
+    if (state.finale || state.cutaway || state.finalePending) return false;
     var n = state.neighbour;
     var p = state.player;
     if (n.mode !== 'routine') return false;
@@ -1053,7 +1169,7 @@
   }
 
   function checkBump(state, hadContact, contact) {
-    if (hadContact || !contact || state.phase !== 'playing' || state.finale ||
+    if (hadContact || !contact || state.phase !== 'playing' || state.finale || state.cutaway || state.finalePending ||
         state.neighbour.mode !== 'routine' || state.player.hiddenIn || !inNeighbourTerritory(state.player)) {
       return false;
     }
@@ -1074,6 +1190,14 @@
     state.lastPrankTime = null;
 
     // Bounce player back to their own safe flat
+    if (p.action?.id === 'kitchen_bin') {
+      // Finish closing the door as Tima is sent home.
+      p.action.time = CABINET_TIMING.end -
+        cabinetState(state).amount * (CABINET_TIMING.end - CABINET_TIMING.close);
+      p.action.result = { ok: false, reason: 'caught' };
+    } else {
+      p.action = null;
+    }
     p.caughtFromX = caughtX;
     p.caughtEffectTimer = 1.4;
     p.x = 360;
@@ -1115,6 +1239,25 @@
   function stepSingle(state, dt) {
     if (state.phase !== 'playing') return;
 
+    if (state.cutaway) {
+      updateCutaway(state, dt);
+      return;
+    }
+    if (state.finalePending) {
+      endYield(state);
+      // Only an interaction already in progress may finish; a queued walk must not hold the finale back.
+      if (!state.player.action) {
+        state.player.targetX = null;
+        state.player.pendingInteract = null;
+        startFinale(state);
+      } else {
+        state.elapsed += dt;
+        state.timeLeft = Math.max(0, state.timeLeft - dt);
+        updatePlayer(state, dt);
+      }
+      return;
+    }
+
     state.elapsed += dt;
     if (!state.finale) {
       state.timeLeft = Math.max(0, state.timeLeft - dt);
@@ -1148,7 +1291,7 @@
         pushEvent(state, { type: 'notice_cancelled', x: n.x, zone: n.zone });
       }
       updateNeighbour(state, dt);
-      if (checkBump(state, hadContact || contact, hasContact(state))) return;
+      if (state.cutaway || checkBump(state, hadContact || contact, hasContact(state))) return;
       if (canNeighbourSeePlayer(state)) {
         n.facing = state.player.x >= n.x ? 1 : -1;
         n.noticeTimer = dt;
@@ -1162,7 +1305,7 @@
     }
 
     // Check 5-minute air timer expiration
-    if (!state.finale && state.timeLeft <= 0 && state.phase === 'playing') {
+    if (!state.finale && !state.cutaway && !state.finalePending && state.timeLeft <= 0 && state.phase === 'playing') {
       endYield(state);
       state.phase = 'results';
       state.endReason = 'timeout';
@@ -1223,6 +1366,10 @@
     HOTSPOTS: HOTSPOTS,
     PRANK_IDS: PRANK_IDS,
     ROUTINE_STEPS: ROUTINE_STEPS,
+    BAG_TIMING: BAG_TIMING,
+    CABINET_TIMING: CABINET_TIMING,
+    FINALE_THINK: FINALE_THINK,
+    cabinetState: cabinetState,
 
     createInitialState: createInitialState,
     startGame: startGame,

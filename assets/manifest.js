@@ -33,6 +33,8 @@ window.ASSETS = {
     "city": "assets/far/city.png"
   },
   "props": {
+    "cabinet_recess": "assets/props/cabinet_recess.png",
+    "cabinet_leaf": "assets/props/cabinet_leaf.png",
     "banana_peel": "assets/props/banana_peel.png",
     "broom": "assets/props/broom.png",
     "dustpan": "assets/props/dustpan.png",
@@ -54,6 +56,7 @@ window.ASSETS = {
     "wardrobe_eyes": "assets/props/wardrobe_eyes.png"
   },
   "fx": {
+    "thought_chute": "assets/fx/thought_chute.png",
     "anger_steam": "assets/fx/anger_steam.png",
     "dust_puff": "assets/fx/dust_puff.png",
     "exclaim": "assets/fx/exclaim.png",
@@ -67,16 +70,17 @@ window.ASSETS = {
     "sweat_drops": "assets/fx/sweat_drops.png"
   },
   "ui": {
-    "audience_row": "assets/ui/audience_row_sliced.png",
-    "audience_row_cheer": "assets/ui/audience_row_cheer_sliced.png",
+    "audience_cast": "assets/ui/audience_cast.webp",
+    "audience_hands": "assets/ui/audience_hands.webp",
+    "audience_seat": "assets/ui/audience_seat.webp",
+    "audience_sleeve": "assets/ui/audience_sleeve.webp",
     "button_plate": "assets/ui/button_plate.png",
     "button_plate_pressed": "assets/ui/button_plate_pressed.png",
-    "curtain_left": "assets/ui/curtain_left.png",
-    "curtain_top": "assets/ui/curtain_top.png",
+    "curtain_drape": "assets/ui/curtain_drape.webp",
+    "curtain_swag": "assets/ui/curtain_swag.webp",
     "on_air_lamp": "assets/ui/on_air_lamp.png",
     "on_air_lamp_lit": "assets/ui/on_air_lamp_lit.png",
     "panel_plate": "assets/ui/panel_plate.png",
-    "spotlight": "assets/ui/spotlight.png",
     "star": "assets/ui/star.png",
     "star_empty": "assets/ui/star_empty.png"
   },
@@ -99,6 +103,7 @@ window.ASSETS = {
       "head_back": "assets/chars/tima/head_back.png",
       "torso_back": "assets/chars/tima/torso_back.png",
       "pelvis_back": "assets/chars/tima/pelvis_back.png",
+      "hand_fist_front": "assets/chars/tima/hand_fist_front.png",
       "hand_grip_front": "assets/chars/tima/hand_grip_front.png",
       "foot": "assets/chars/tima/foot.png",
       "forearm": "assets/chars/tima/forearm.png",
@@ -131,6 +136,7 @@ window.ASSETS = {
       "head_turn": "assets/chars/zhora/head_turn.png",
       "torso_turn": "assets/chars/zhora/torso_turn.png",
       "body_lift": "assets/chars/zhora/body_lift.png",
+      "body_lift_slippers": "assets/chars/zhora/body_lift_slippers.png",
       "body_slippers": "assets/chars/zhora/body_slippers.png",
       "body_seat": "assets/chars/zhora/body_seat.png",
       "head_back": "assets/chars/zhora/head_back.png",
@@ -138,6 +144,7 @@ window.ASSETS = {
       "pelvis_back": "assets/chars/zhora/pelvis_back.png",
       "thigh_back": "assets/chars/zhora/thigh_back.png",
       "shin_back": "assets/chars/zhora/shin_back.png",
+      "hand_fist_front": "assets/chars/zhora/hand_fist_front.png",
       "hand_grip_front": "assets/chars/zhora/hand_grip_front.png",
       "foot": "assets/chars/zhora/foot.png",
       "foot_bare": "assets/chars/zhora/foot_bare.png",

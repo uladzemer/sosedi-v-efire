@@ -389,3 +389,5 @@ button:focus-visible { outline: 2px solid #ffe4a2; outline-offset: 2px; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .map-cell.danger { background: #7e332e; }
 }
+
+.is-cutaway .inventory-bar { opacity: .48; }

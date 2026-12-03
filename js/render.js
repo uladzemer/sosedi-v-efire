@@ -3,7 +3,7 @@
 
   const assets = root.ASSETS;
   const logic = root.GameLogic;
-  const { ROOM_WIDTH: W, ROOM_HEIGHT: H, WORLD_WIDTH, PARTITION_WIDTH, HOTSPOTS, ZONES } = logic;
+  const { ROOM_WIDTH: W, ROOM_HEIGHT: H, WORLD_WIDTH, PARTITION_WIDTH, HOTSPOTS, ZONES, BAG_TIMING, CABINET_TIMING } = logic;
   const layers = { zones: {}, front: {}, walls: {}, doors: {}, far: {}, props: {}, fx: {}, ui: {},
     chars: { tima: {}, zhora: {} } };
   const missing = [];
@@ -96,10 +96,10 @@
       [0, 34, 32, 32], [32, 34, 27, 32], [59, 34, 34, 32]]
   };
   const kettleX = ZONES[3].artX + W * .34;
-  const kettleHandle = { x: ZONES[3].artX + W * .337, y: H * .417 };
+  const kettleHandle = { x: ZONES[3].artX + W * .335, y: H * .418 };
   const playerHeads = { sneak: 'head_sly', pick_up: 'head_focus', place: 'head_focus', sweep: 'head_focus',
     hide_enter: 'head_focus', caught: 'head_scared', cheer: 'head_cheer' };
-  const markerShift = { trash_bag: -84, seed_husks: 82 };
+  const markerShift = { seed_husks: 82 };
   // Source rectangles trim transparent room-sized margins. Destination
   // rectangles leave room for props, routine stops and the open door leaves.
   const foreground = {
@@ -110,26 +110,152 @@
     living_room: [[1363, 779, 316, 166], [.884, .875, .095, .125]]
   };
 
-  const crowdCell = 192;
+  const crowdCell = 288;
+  const crowdCoats = ['#ad772f', '#63766b', '#754e59', '#85715f', '#656b78', '#a8583d', '#568178', '#8b633f'];
+  // Rightmost opaque pixel of each of 32 equal-height bands in curtain_drape.webp.
+  const drapeEdges = [
+    480, 469, 458, 449, 434, 408, 384, 358, 319, 271, 186, 167, 209, 237, 254, 268,
+    281, 297, 312, 324, 333, 345, 353, 363, 370, 378, 385, 387, 403, 411, 423, 429
+  ];
+
+  function valanceTiles(width, height, aspect) {
+    const count = Math.max(1, Math.ceil(width / (height * aspect)));
+    const tileWidth = width / count;
+    return { count, width: tileWidth, height: tileWidth / aspect };
+  }
+
+  function audienceSeats(width, height, portrait) {
+    const columns = Math.max(2, Math.floor(width / (height * (portrait ? .90 : .78))));
+    const pitch = width / columns;
+    const seats = [];
+    for (let row = 0; row < 2; row++) {
+      for (let column = 0; column < columns - 1 + row; column++) {
+        // Stable per-seat timing, independent of the frame rate and other seats.
+        const seed = ((Math.imul(7429 + column + row * 139, 2654435761) >>> 0) % 997) / 997;
+        const x = pitch * (column + (row ? .5 : 1));
+        const size = Math.min(pitch * .91, height * (row ? .74 : .55)) * (.94 + .12 * seed);
+        seats.push({
+          row, x, size, y: height * (row ? .98 : .62),
+          cast: ((column + (row ? columns - 1 : 0)) * 3) % crowdCoats.length,
+          phase: seed * Math.PI * 2,
+          pace: .9 + 1.4 * seed,
+          shiftPeriod: 4 + 7 * seed,
+          travel: x / width * .64 + row * .19 + seed * .12
+        });
+      }
+    }
+    return seats;
+  }
+
+  function cacheDrape(image, width, height, top, dpr) {
+    if (!image) return null;
+    const scale = width / image.width;
+    const length = image.height * scale;
+    const hem = Math.floor(image.height * .78);
+    const band = image.height - hem;
+    const step = band * scale;
+    const shadow = Math.max(6, width * .14);
+    const cloth = buffer(Math.ceil(width * dpr), Math.ceil(height * dpr));
+    const paint = cloth.getContext('2d');
+    paint.scale(dpr, dpr);
+    paint.drawImage(image, 0, top, width, length);
+    if (top + length < height) {
+      // Reflect a lower fold band on each repeat so the edges meet at the same contour.
+      for (let y = top + length, flip = true; y < height; y += step, flip = !flip) {
+        paint.save();
+        paint.translate(0, flip ? y + step : y);
+        if (flip) paint.scale(1, -1);
+        paint.drawImage(image, 0, hem, image.width, band, 0, 0, width, step);
+        paint.restore();
+      }
+    }
+    const result = buffer(Math.ceil((width + shadow * 2) * dpr), cloth.height);
+    const ctx = result.getContext('2d');
+    ctx.shadowColor = 'rgba(27,9,12,.72)';
+    ctx.shadowBlur = shadow * dpr;
+    ctx.shadowOffsetX = shadow * .42 * dpr;
+    ctx.drawImage(cloth, 0, 0);
+
+    // Use the registered silhouette so loading art from file:// requires no canvas readback.
+    const edge = new Float32Array(Math.ceil(height));
+    for (let y = Math.floor(top); y < edge.length; y++) {
+      let sourceY = (y - top) / scale;
+      if (sourceY >= image.height) {
+        const repeated = (sourceY - image.height) % (band * 2);
+        sourceY = image.height - Math.min(repeated, band * 2 - repeated);
+      }
+      const index = Math.max(0, Math.min(drapeEdges.length - 1, Math.floor(sourceY / image.height * drapeEdges.length)));
+      edge[y] = drapeEdges[index] * scale;
+    }
+    return { image: result, edge };
+  }
+
+  function cacheValance(image, width, height, dpr) {
+    const result = buffer(width * dpr, Math.ceil(height * dpr));
+    const ctx = result.getContext('2d');
+    ctx.scale(dpr, dpr);
+    ctx.fillStyle = '#37151b';
+    ctx.fillRect(0, 0, width, height);
+    if (image) {
+      const tile = valanceTiles(width, height, image.width / image.height);
+      // Fill the thin header above the swags with their own fabric.
+      const top = height - tile.height;
+      ctx.fillStyle = '#591b21';
+      ctx.fillRect(0, 0, width, top + 1);
+      for (let i = 0; i < tile.count; i++) {
+        ctx.drawImage(image, i * tile.width, top, tile.width, tile.height);
+      }
+    }
+    return result;
+  }
+
+  function cacheSleeves(image, shade) {
+    return image && crowdCoats.map(coat => {
+      const sleeve = cachedImage(image, image.width);
+      const ctx = sleeve.getContext('2d');
+      ctx.globalCompositeOperation = 'source-atop';
+      ctx.fillStyle = coat;
+      ctx.globalAlpha = .67;
+      ctx.fillRect(0, 0, sleeve.width, sleeve.height);
+      ctx.globalAlpha = 1 - shade;
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, sleeve.width, sleeve.height);
+      return sleeve;
+    });
+  }
+
+  function drawSleeve(ctx, sleeve, x, y, jointX, jointY, overlap) {
+    const dx = jointX - x;
+    const dy = jointY - y;
+    const length = Math.hypot(dx, dy) + overlap;
+    const width = length * sleeve.width / sleeve.height;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(Math.atan2(-dx, dy));
+    ctx.drawImage(sleeve, -width / 2, -overlap / 2, width, length);
+    ctx.restore();
+  }
   const handAnchors = {
-    broom: [.50, .39], trash_bag: [.50, .23], seed_cone: [.50, .58], slippers: [.50, .35],
-    tea_glass: [.90, .46], tv_remote: [.53, .56], tv_remote_glue: [.53, .56],
-    superglue: [.52, .47], banana_peel: [.49, .48], husks_dustpan: [.74, .46],
-    sugar_bowl: [.50, .21]
+    broom: [.50, .39], trash_bag: [.50, .23], seed_cone: [.50, .70], slippers: [.50, .44],
+    tea_glass: [.90, .48], tv_remote: [.36, .66], tv_remote_glue: [.36, .66],
+    superglue: [.36, .62], banana_peel: [.50, .30], husks_dustpan: [.82, .22],
+    sugar_bowl: [.50, .88]
   };
   const pickupContact = .25;
-  const grabBagContact = .29;
-  const dropBagContact = .65;
   const broomRestTilt = -.24;
   const broomRestBase = -.75;
   const placeContact = .37;
-  const tossRelease = .50;
   const scoopStart = .95;
   const chuteGripY = H * .527;
   const chuteHatch = { x: .443, y: .503, width: .056, height: .117 };
   const wallActions = new Set(['superglue', 'kitchen_bin', 'sugar_bowl', 'tv_remote', 'wardrobe', 'curtain', 'chute']);
-  const floorActions = new Set(['trash_bag', 'hallway_floor', 'slippers', 'seed_husks']);
-  const finaleBagX = HOTSPOTS.trash_bag.x - 42;
+  const floorActions = new Set(['trash_bag', 'hallway_floor', 'slippers', 'seed_husks', 'broom_dustpan']);
+  // Positions registered to the 1680 × 945 kitchen plate.
+  const plateScale = W / 1680;
+  const cabinet = { hingeX: ZONES[3].artX + 1024 * plateScale, top: 517 * plateScale,
+    width: 155 * plateScale, height: 220 * plateScale, handleY: 573 * plateScale,
+    rim: 592 * plateScale, knot: 548 * plateScale };
+  const bagInBin = { x: HOTSPOTS.kitchen_bin.x, y: cabinet.knot };
   const cheerX = HOTSPOTS.chute.x - 156;
   const seams = ['tima_front', 'zhora_front', 'interior', 'interior'].map((type, index) =>
     ({ x: ZONES[index].x1, width: PARTITION_WIDTH, type, index }));
@@ -204,7 +330,6 @@
       this.sweepFloor = {};
       this.itemGrip = [0, 0];
       this.frontFade = ZONES.map(() => 0);
-      this.grabBagStep = logic.ROUTINE_STEPS.find(step => step.id === 'grab_bag');
       this.lampGlow = glow(0, 'rgba(255,209,121,.19)', 'rgba(255,209,121,0)');
       this.shadow = glow(0, 'rgba(32,18,17,.55)', 'rgba(32,18,17,0)');
       this.reset();
@@ -214,7 +339,6 @@
 
     reset(state) {
       this.camera = state ? state.player.x : W / 2;
-      this.zoom = 1;
       this.shake = 0;
       this.hitStop = 0;
       this.gagBeat = 0;
@@ -223,6 +347,7 @@
       this.clock = 0;
       this.audience = 'idle';
       this.audienceTimer = 0;
+      this.audienceSince = 0;
       this.effects = [];
       this.playerAction = '';
       this.actionTimer = 0;
@@ -231,6 +356,8 @@
       this.caughtPose = null;
       this.bump = null;
       this.finalePlayer = null;
+      this.cutawayFrom = null;
+      this.cutawayRejoined = false;
       this.restartPlayer = false;
       this.doors = seams.map(() => root.Doors.closedDoor());
       this.previousX = state ? { tima: state.player.x, zhora: state.neighbour.x } : {};
@@ -254,11 +381,11 @@
       this.canvas.height = Math.round(this.height * dpr);
       this.dpr = dpr;
       this.portrait = portrait;
-      this.curtainWidth = Math.min(this.width * .085, this.height * .23);
-      this.crowdHeight = Math.min(108, Math.max(52, this.height * .128));
-      this.valanceHeight = Math.min(58, this.height * .105);
-      this.stageTop = this.valanceHeight - 4;
-      this.stageBottom = this.height - this.crowdHeight - 11;
+      this.curtainWidth = Math.min(this.width * (portrait ? .064 : .106), this.height * .23);
+      this.crowdHeight = Math.min(portrait ? 94 : 248, this.height * (portrait ? .18 : .226));
+      this.valanceHeight = Math.min(portrait ? 52 : 101, this.height * (portrait ? .115 : .132));
+      this.stageTop = this.valanceHeight;
+      this.stageBottom = this.height - this.crowdHeight;
       this.baseScale = portrait
         ? Math.min((this.stageBottom - this.stageTop) / H, this.width / (W * .76))
         : (this.stageBottom - this.stageTop) / H;
@@ -314,9 +441,11 @@
             if (normal[key] && !shaded[key]) shaded[key] = cachedImage(normal[key], normal[key].width, part.shade);
           }
         }
-        if (normal.hand_grip_front) {
-          const front = normal.hand_grip_front;
-          shaded.hand_grip_front = cachedImage(front, front.width, rig.parts.far_hand.shade);
+        for (const frontKey of ['hand_grip_front', 'hand_fist_front']) {
+          if (normal[frontKey]) {
+            const front = normal[frontKey];
+            shaded[frontKey] = cachedImage(front, front.width, rig.parts.far_hand.shade);
+          }
         }
         this.actors[id] = { normal, shaded };
       }
@@ -324,14 +453,28 @@
 
     cacheFrame() {
       if (!this.ready) return;
-      const key = this.width + '/' + this.height + '/' + this.dpr;
+      const key = this.width + '/' + this.height + '/' + this.dpr + '/' + this.portrait;
       if (key === this.frameCacheKey) return;
       this.frameCacheKey = key;
       const ui = layers.ui;
       this.frameArt = {
-        ...ui,
-        curtain_left: cachedImage(ui.curtain_left, Math.min(294, Math.max(this.curtainWidth, this.height * 294 / 921) * this.dpr)),
-        curtain_top: cachedImage(ui.curtain_top, Math.min(1628, this.width * this.dpr))
+        drape: cacheDrape(ui.curtain_drape, this.curtainWidth, this.stageBottom, this.valanceHeight * .88, this.dpr),
+        valance: cacheValance(ui.curtain_swag, this.width, this.valanceHeight, this.dpr)
+      };
+      const canvas = buffer(this.width * this.dpr, Math.ceil(this.crowdHeight * this.dpr));
+      const ctx = canvas.getContext('2d', { alpha: false });
+      ctx.scale(this.dpr, this.dpr);
+      const rail = ctx.createLinearGradient(0, 0, 0, this.crowdHeight);
+      rail.addColorStop(0, '#3c2527');
+      rail.addColorStop(.44, '#2b1a22');
+      rail.addColorStop(1, '#1d131a');
+      this.audienceArt = {
+        canvas, ctx, rail, seats: audienceSeats(this.width, this.crowdHeight, this.portrait),
+        cast: [cachedImage(ui.audience_cast, crowdCell * 4, .74), ui.audience_cast],
+        chair: [cachedImage(ui.audience_seat, ui.audience_seat?.width, .69), ui.audience_seat],
+        hands: [cachedImage(ui.audience_hands, ui.audience_hands?.width, .74), ui.audience_hands],
+        sleeves: [cacheSleeves(ui.audience_sleeve, .74), cacheSleeves(ui.audience_sleeve, 1)],
+        tick: -1, since: -1, mode: '', still: false
       };
     }
 
@@ -341,15 +484,15 @@
       this.cacheFrame();
     }
 
-    focusCamera(x, time, zoom = false) {
+    focusCamera(x, time) {
       this.focusX = x;
-      this.focusZoom = zoom;
       this.cameraFocus = time;
     }
 
     triggerAudience(mode, duration) {
       this.audience = mode;
       this.audienceTimer = duration;
+      this.audienceSince = this.clock;
     }
 
     spawn(id, x, y, life, vx = 0, vy = 0, gravity = 0, delay = 0) {
@@ -373,10 +516,31 @@
           this.spawn('dust_puff', event.x, floorY(actor.depth), .37, -actor.facing * 22, -15);
           break;
         }
+        case 'cutaway_start':
+          this.cutawayFrom = this.camera;
+          this.cameraFocus = 0;
+          break;
+        case 'cutaway_end':
+          this.cutawayRejoined = true;
+          this.cutawayFrom = null;
+          break;
+        case 'action_start':
+          this.actionTimer = 0;
+          this.playerActionTarget = event.hotspotId;
+          this.playerItem = event.hotspotId === 'kitchen_bin' ? 'banana_peel' : 'trash_bag';
+          this.restartPlayer = true;
+          break;
         case 'pickup':
         case 'prank_armed':
         case 'hide':
         case 'caught':
+          if (state.player.action?.id === event.hotspotId &&
+              (event.type === 'pickup' || event.type === 'prank_armed')) {
+            if (event.type === 'prank_armed') {
+              this.spawn('sparkle', event.x + 18, propY[event.hotspotId] - 22, .72, 0, -14);
+            }
+            break;
+          }
           this.playerAction = { pickup: 'pick_up', prank_armed: 'place', hide: 'hide_enter', caught: 'caught' }[event.type];
           this.actionTimer = { pickup: .55, prank_armed: .58, hide: .29, caught: .74 }[event.type];
           this.restartPlayer = true;
@@ -407,7 +571,6 @@
           }
           break;
         case 'prank_triggered':
-          this.focusCamera(event.x, 3.65, true);
           this.gagBeat = 0;
           this.gagImpacted = false;
           break;
@@ -454,10 +617,11 @@
       this.doorTemper = agitated ? 4 : Math.max(0, this.doorTemper - dt);
       const tima = this.doorSamples[0];
       const zhora = this.doorSamples[1];
-      this.sampleDoorActor(tima, p, p.yielding ? null : p.targetX, playerPose === 'sneak' ? 'sneak' : 'walk');
+      this.sampleDoorActor(tima, p, p.yielding || p.action ? null : p.targetX, playerPose === 'sneak' ? 'sneak' : 'walk');
       tima.hidden ||= Boolean(p.yielding || this.caughtPose);
       this.sampleDoorActor(zhora, n, state.finale ?
-        HOTSPOTS[state.finale.stage === 'carry' ? 'chute' : 'trash_bag'].x : routine.targetX,
+        state.finale.stage === 'think' ? n.x :
+        HOTSPOTS[state.finale.stage === 'carry' || state.finale.stage === 'toss' ? 'chute' : state.finale.bagSpot].x : routine.targetX,
         this.doorTemper ? 'slam' : 'shove');
       this.reach.tima = this.reach.zhora = null;
       this.doorActors.tima = this.doorActors.zhora = null;
@@ -564,7 +728,8 @@
       reach.side = side;
       reach.lean = lean;
       reach.openPalm = pushing;
-      reach.handAngle = pushing ? -.88 - door.displayAmount * .18 : id === 'zhora' ? -1.75 : -1.08;
+      reach.handVariant = pushing ? 'hand_open' : 'hand_fist';
+      reach.handAngle = pushing ? -.88 - door.displayAmount * .18 : undefined;
       reach.seam = seam;
       reach.amount = door.displayAmount;
       const palmInset = .085;
@@ -573,7 +738,7 @@
       reach.contact = false;
       if (door.gripState !== 'released' && distance > (pushing ? 8 : 11) && door.displayAmount < .94) {
         this.prepareActor(frame, state);
-        const range = frame.puppet.gripRange(side, lean, pushing, reach.handAngle);
+        const range = frame.puppet.gripRange(side, lean, pushing, reach.handAngle, !pushing);
         reach.contact = frame.puppet.canGrip(range, reach.x, reach.y);
         if (reach.contact && pushing) {
           if (side === 'near') frame.nearHand = 'hand_open';
@@ -598,28 +763,45 @@
       const p = state.player;
       const n = state.neighbour;
       const finale = state.finale;
+      const cutaway = state.cutaway;
       const focus = finale || this.cameraFocus > 0;
-      const maxZoom = !this.reducedMotion.matches && !finale && this.focusZoom && this.cameraFocus > 0 ? 1.075 : 1;
-      this.zoom = this.reducedMotion.matches ? 1 : this.zoom + (maxZoom - this.zoom) * (1 - Math.exp(-realDt * 6));
-      this.scale = this.baseScale * this.zoom;
+      this.scale = this.baseScale;
       const viewLeft = this.width / (2 * this.scale);
       const lookAhead = p.targetX === null || p.yielding ? 0 : Math.max(-62, Math.min(62, (p.targetX - p.x) * .28));
       const target = finale ? n.x : focus ? this.focusX : p.x + lookAhead;
       const endMargin = PARTITION_WIDTH * .64;
       const minCamera = viewLeft - endMargin;
       const maxCamera = WORLD_WIDTH - viewLeft + endMargin;
-      const center = Math.max(minCamera, Math.min(maxCamera, target));
-      this.camera += (center - this.camera) * (1 - Math.exp(-realDt * (focus ? 12 : 8)));
+      const clampCamera = x => Math.max(minCamera, Math.min(maxCamera, x));
+      if (cutaway) {
+        const neighbour = clampCamera(n.x);
+        const player = clampCamera(p.x);
+        const progress = this.reducedMotion.matches ? 1 : smooth(cutaway.timer / cutaway.duration);
+        if (cutaway.phase === 'lead') {
+          const from = clampCamera(this.cutawayFrom ?? this.camera);
+          this.camera = from + (neighbour - from) * progress;
+        } else if (cutaway.phase === 'return') {
+          this.camera = neighbour + (player - neighbour) * progress;
+        } else {
+          this.camera = neighbour;
+        }
+      } else if (this.cutawayRejoined) {
+        this.camera = clampCamera(p.x);
+        this.cutawayRejoined = false;
+      } else {
+        this.camera += (clampCamera(target) - this.camera) * (1 - Math.exp(-realDt * (focus ? 12 : 8)));
+      }
       this.camera = Math.max(minCamera, Math.min(maxCamera, this.camera));
       const shake = this.reducedMotion.matches ? 0 : Math.sin(this.clock * 107) * this.shake * 15;
       this.originX = this.width / 2 - this.camera * this.scale + shake;
       this.originY = this.portrait ? (this.stageTop + this.stageBottom - H * this.scale) / 2 :
         this.stageBottom - H * this.scale;
 
-      this.actionTimer = Math.max(0, this.actionTimer - dt);
-      const walking = p.targetX !== null && !p.yielding;
-      if ((walking || p.yielding) && !this.caughtPose) this.actionTimer = 0;
-      if (!this.actionTimer) {
+      const action = p.action?.result?.reason === 'caught' ? null : p.action;
+      const walking = !cutaway && !action && p.targetX !== null && !p.yielding;
+      if (!cutaway) this.actionTimer = Math.max(0, this.actionTimer - dt);
+      if ((walking || p.yielding && !cutaway) && !this.caughtPose) this.actionTimer = 0;
+      if (!this.actionTimer && !action) {
         this.playerItem = logic.hasItem(state, 'trash_bag') ? 'trash_bag' : null;
         this.playerActionTarget = null;
         this.caughtPose = null;
@@ -642,45 +824,76 @@
       const close = Math.abs(logic.ZONES_BY_ID[p.zone].index - logic.ZONES_BY_ID[n.zone].index) <= 1;
       const stagedPlayer = finale && p.zone === 'landing' && !p.hiddenIn ? this.stageFinalePlayer(p, dt) : null;
       const playerMotion = this.actorMotion(stagedPlayer || p, 'tima');
-      const retreating = p.yielding && playerMotion.distance > .01;
-      const playerPose = this.actionTimer > 0 ? this.playerAction :
+      const retreating = !cutaway && p.yielding && playerMotion.distance > .01;
+      const playerPose = action ? { kitchen_bin: 'cabinet', trash_bag: 'pick_up', slippers: 'place' }[action.id] :
+        this.actionTimer > 0 ? this.playerAction :
         finale ? (stagedPlayer && stagedPlayer.x !== cheerX ? 'walk' : 'cheer') :
           retreating ? 'walk' : walking ? (close ? 'sneak' : 'walk') : 'idle';
       const approachingDoor = walking && seamPositions.some(x => Math.abs(p.x - x) < 150 &&
         (p.x - x) * (p.targetX - x) < 0);
-      this.tima.turn(Boolean(p.yielding) || (!walking && wallActions.has(this.playerActionTarget)), approachingDoor ? .24 : dt);
-      this.tima.update(playerPose, bump && this.hitStop > 0 ? 0 : dt, this.restartPlayer, playerMotion,
-        floorActions.has(this.playerActionTarget));
+      const settling = playerPose === 'idle' && (this.tima.name !== 'idle' || this.tima.blend < 1);
+      const playerDt = cutaway && !settling ? 0 : dt;
+      this.tima.turn(Boolean(p.yielding) || (!walking && wallActions.has(this.playerActionTarget)), approachingDoor ? .24 : playerDt);
+      this.tima.update(playerPose, bump && this.hitStop > 0 ? 0 : playerDt, this.restartPlayer, playerMotion,
+        floorActions.has(this.playerActionTarget), action?.time ?? null);
       this.restartPlayer = false;
 
       let pose = 'idle';
       const step = logic.ROUTINE_STEPS[n.stepIndex];
       const stagedNeighbour = bump?.neighbour || n;
       const motion = this.actorMotion(stagedNeighbour, 'zhora');
+      let poseTime = null;
       if (finale) {
-        pose = finale.stage === 'toss' ? 'toss' :
-          finale.stage === 'pickup' && finale.timer > 0 ? 'pick_up' : 'finale';
+        if (finale.stage === 'think') {
+          pose = 'think';
+          poseTime = finale.timer;
+        } else if (finale.stage === 'toss') {
+          pose = 'toss';
+          poseTime = finale.timer;
+        } else if (finale.stage === 'pickup' && finale.timer > 0) {
+          pose = 'pick_up';
+          poseTime = finale.timer;
+        } else {
+          pose = finale.stage === 'carry' ? 'carry_bag' : 'finale';
+        }
+      } else if (cutaway?.phase === 'lead') {
+        if (n.gagPrankId === 'glue_on_remote') pose = 'sit_tv';
+        if (n.gagPrankId === 'husks_in_sugar') pose = 'drink_tea';
+        // Hold the pose he was already in, so nothing pops before the gag starts.
+        if (n.gagPrankId === 'trash_in_slippers') pose = 'put_on_slippers';
+        if (n.gagPrankId === 'banana_on_floor') pose = n.carryingBag ? 'carry_bag' : 'shuffle';
+      } else if (cutaway?.phase === 'return') {
+        pose = 'idle';
       } else if (n.noticeTimer > 0) pose = 'notice';
       else if (n.mode === 'scold') pose = bump && bump.elapsed < root.Puppet.clips.startle.duration ? 'startle' : 'scold';
-      else if (n.mode === 'slip') pose = 'slip';
-      else if (n.mode === 'angry') pose = n.gagPrankId === 'banana_on_floor' ? 'banana_recover' : n.gagPrankId;
-      else if (step.type === 'walk') pose = n.carryingBag ? 'carry_bag' : 'shuffle';
+      else if (n.mode === 'slip') {
+        pose = 'slip';
+        poseTime = cutaway?.timer ?? null;
+      } else if (n.mode === 'angry') {
+        pose = n.gagPrankId === 'banana_on_floor' ? 'banana_recover' : n.gagPrankId;
+        poseTime = cutaway ? cutaway.timer - (pose === 'banana_recover' ? root.Puppet.clips.slip.duration : 0) : null;
+      } else if (step.id === 'take_bin_bag') {
+        pose = 'cabinet';
+        poseTime = n.stepTimer;
+      } else if (step.id === 'dump_trash' && n.stepTimer >= BAG_TIMING.dropStart &&
+                 (n.carryingBag || n.cycleCount === 0) && n.stepTimer <= BAG_TIMING.dropStart + 1.2) {
+        pose = 'drop_bag';
+        poseTime = n.stepTimer - BAG_TIMING.dropStart;
+      } else if (step.type === 'walk') pose = n.carryingBag ? 'carry_bag' : 'shuffle';
       else if (step.id === 'watch_tv') pose = 'sit_tv';
       else if (step.id === 'boil_kettle' && n.stepTimer < root.Puppet.clips.boil_kettle.duration) pose = 'boil_kettle';
       else if (step.id === 'put_on_slippers') pose = 'put_on_slippers';
       else if (step.id === 'drink_tea') pose = n.stepTimer < root.Puppet.clips.handle_sugar.duration ? 'handle_sugar' : 'drink_tea';
-      else if (step.id === 'grab_bag' && n.stepTimer >= 1.71 && n.stepTimer < 2.28) pose = 'pick_up';
-      else if (step.id === 'dump_trash' && n.stepTimer >= .85 && n.stepTimer <= 2.05) pose = 'drop_bag';
       this.zhora.footwear = n.wearingSlippers || pose === 'trash_in_slippers' ? 'foot' : 'foot_bare';
       this.zhora.turn(pose === 'toss', this.hitStop > 0 ? 0 : dt);
-      this.zhora.update(pose, this.hitStop > 0 ? 0 : dt, false, motion);
+      this.zhora.update(pose, this.hitStop > 0 ? 0 : dt, false, motion, true, poseTime);
       if (bump && this.hitStop <= 0) bump.elapsed += dt;
       this.setFrameActor(this.frames.tima, stagedPlayer || this.caughtPose || p, true);
       this.setFrameActor(this.frames.zhora, stagedNeighbour, true);
-      if (state.phase === 'playing') this.updateDoors(state, dt, playerPose);
+      if (state.phase === 'playing' && !cutaway) this.updateDoors(state, dt, playerPose);
 
-      if (n.gagPrankId && !this.gagImpacted) {
-        this.gagBeat += dt;
+      if (cutaway?.phase === 'gag' && !this.gagImpacted) {
+        this.gagBeat = cutaway.timer;
         const delay = n.gagPrankId === 'banana_on_floor' ? .48 : n.gagPrankId === 'husks_in_sugar' ? .48 : .19;
         if (this.gagBeat >= delay) this.impact(n);
       }
@@ -761,7 +974,7 @@
     }
 
     nearestHotspot(state, x, y, radius) {
-      if (state.phase !== 'playing' || state.finale) return null;
+      if (state.phase !== 'playing' || state.finale || state.cutaway) return null;
       let closest = radius ** 2;
       let hit = null;
       for (const id of hotspotIds) {
@@ -814,22 +1027,19 @@
             }
             break;
           case 'trash_bag':
-            if (state.finale?.stage === 'pickup') {
-              if (this.zhora.name !== 'pick_up' || !this.bagInHand(state)) {
-                const floor = floorY(.42);
-                this.ctx.drawImage(this.shadow, finaleBagX - 26, floor - 5, 52, 12);
-                this.prop(id, finaleBagX, floor);
-              }
-            } else if (liftingHere || (world.landingBagAvailable &&
-                (this.zhora.name !== 'drop_bag' || !this.bagInHand(state)))) sprite = id;
+            if (world.bagLocation === 'landing') sprite = id;
             break;
           case 'seed_husks': if (world.landingHusksAvailable || liftingHere) sprite = 'husks_pile'; break;
           case 'slippers':
+            if (world.bagLocation === 'slippers') {
+              this.prop(this.bagSprite(state), x - 15, propY.slippers);
+            }
             if (this.zhora.name === 'put_on_slippers' && this.slippersInHand()) break;
             if (p.trash_in_slippers.status === 'armed' && !placingHere) sprite = 'slippers_trash';
             else if (!state.neighbour.wearingSlippers || hotspotAvailable(state, id) || placingHere) sprite = id;
             break;
-          case 'hallway_floor': if (p.banana_on_floor.status === 'armed' && !placingHere) sprite = 'banana_peel'; break;
+          case 'hallway_floor': if ((p.banana_on_floor.status === 'armed' ||
+              state.cutaway?.phase === 'lead' && state.neighbour.gagPrankId === 'banana_on_floor') && !placingHere) sprite = 'banana_peel'; break;
           case 'sugar_bowl':
             if (this.zhora.name !== 'handle_sugar' || !this.sugarInHand()) {
               sprite = p.husks_in_sugar.status === 'armed' && (!placingHere || this.tima.sampleTime >= .25)
@@ -885,11 +1095,44 @@
       }
       const seedX = ZONES[4].artX + W * .265;
       if (seedX >= lo && seedX <= hi) this.prop('seed_bowl', seedX, H * .659);
-      const n = state.neighbour;
-      const grab = this.grabBagStep;
-      if (!state.finale && !this.bagInHand(state) && ['walk_to_hallway_bag', 'grab_bag'].includes(n.stepId) &&
-          grab.x >= lo && grab.x <= hi) {
-        this.prop('trash_bag', grab.x - 42, floorY(grab.depth));
+    }
+
+    cabinetLeaf(amount) {
+      const angle = amount * Math.PI * .61;
+      return { width: cabinet.width * Math.cos(angle), rise: Math.sin(angle) * 4 };
+    }
+
+    drawCabinet(state) {
+      const { ctx } = this;
+      const { amount } = logic.cabinetState(state);
+      const recess = layers.props.cabinet_recess;
+      const leaf = layers.props.cabinet_leaf;
+      if (!recess || !leaf) return;
+      ctx.drawImage(recess, ZONES[3].artX + 972 * plateScale, 502 * plateScale,
+        recess.width * plateScale, recess.height * plateScale);
+      if (amount > 0) this.drawCabinetContents(state);
+      const { width, rise } = this.cabinetLeaf(amount);
+      ctx.save();
+      ctx.transform(-width / leaf.width, rise / leaf.width, 0, cabinet.height / leaf.height,
+        cabinet.hingeX, cabinet.top);
+      ctx.translate(leaf.width, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(leaf, 0, 0);
+      ctx.restore();
+    }
+
+    drawCabinetContents(state) {
+      const { ctx } = this;
+      if (state.world.bagLocation === 'bin') {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(bagInBin.x - 24, cabinet.top, 48, cabinet.rim - cabinet.top);
+        ctx.clip();
+        this.prop('trash_bag', bagInBin.x, bagInBin.y + propHeight.trash_bag * .77);
+        ctx.restore();
+      }
+      if (!state.world.bananaTaken) {
+        this.prop('banana_peel', HOTSPOTS.kitchen_bin.x + 12, cabinet.rim, ctx, 11);
       }
     }
 
@@ -941,51 +1184,51 @@
     drawNeighbourAttachment(name, ctx, elapsed, sprite) {
       this.drawDoorGrip(this.frames.zhora, name, ctx, sprite);
       const { name: pose, sampleTime: time } = this.zhora;
-      if (name === 'near_foot' && pose === 'trash_in_slippers') this.prop('trash_bag_torn', 85, 25, ctx, 127, true);
       if (name === 'far_hand' && pose === 'sit_tv') {
-        this.heldProp(this.zhora, name, ctx, sprite, 'seed_cone', 97, handAnchors.seed_cone, -.12);
+        this.heldProp(this.zhora, name, ctx, sprite, 'seed_cone', 114, handAnchors.seed_cone, Math.PI / 2 + .12, false);
       }
       if (name === 'near_hand' && this.bagInHand(this.state)) {
         const scale = this.frames.zhora.scale;
         const swing = root.Puppet.clips[pose].gait ? Math.sin(this.zhora.samplePhase * 2 * Math.PI - 1) * .16 : 0;
-        this.heldProp(this.zhora, name, ctx, sprite, 'trash_bag', propHeight.trash_bag / scale,
-          handAnchors.trash_bag, swing);
+        const liftingFromBin = pose === 'cabinet' && time < CABINET_TIMING.take + .26;
+        this.heldProp(this.zhora, name, ctx, sprite, this.bagSprite(this.state), propHeight.trash_bag / scale,
+          handAnchors.trash_bag, swing, true, null, liftingFromBin ? this.frames.zhora.binTransform : null);
       }
       if (name !== 'near_hand') return;
       if (pose === 'sit_tv' || pose === 'glue_on_remote') {
         const id = pose === 'sit_tv' ? 'tv_remote' : 'tv_remote_glue';
-        this.heldProp(this.zhora, name, ctx, sprite, id, 66, handAnchors[id], -.9, false);
+        this.heldProp(this.zhora, name, ctx, sprite, id, 78, handAnchors[id], 1.72, false);
       } else if (pose === 'drink_tea' || pose === 'husks_in_sugar') {
-        this.heldProp(this.zhora, name, ctx, sprite, 'tea_glass', 82, handAnchors.tea_glass, 0, true, () => {
+        this.heldProp(this.zhora, name, ctx, sprite, 'tea_glass', 92, handAnchors.tea_glass, Math.PI / 2, false, () => {
           const steam = elapsed % 1.06 / 1.06;
-          this.effect('steam_puff', -37, -70 - steam * 24, steam, .65, ctx, 57);
+          this.effect('steam_puff', -30, -56 - steam * 22, steam, .65, ctx, 54);
         });
       } else if (pose === 'put_on_slippers' && this.slippersInHand()) {
-        this.heldProp(this.zhora, name, ctx, sprite, 'slippers', 69, handAnchors.slippers, .32);
+        this.heldProp(this.zhora, name, ctx, sprite, 'slippers', 72, handAnchors.slippers, .22);
       } else if (pose === 'handle_sugar' && this.sugarInHand()) {
-        this.heldProp(this.zhora, name, ctx, sprite, 'sugar_bowl', 73, handAnchors.sugar_bowl, -.10);
+        this.heldProp(this.zhora, name, ctx, sprite, 'sugar_bowl', 76, handAnchors.sugar_bowl, -.08);
       }
     }
 
     slippersInHand() { return this.zhora.sampleTime >= .48 && this.zhora.sampleTime < 1.16; }
     sugarInHand() { return this.zhora.sampleTime >= .42 && this.zhora.sampleTime < .88; }
 
-    bagInHand(state) {
-      const { name, sampleTime } = this.zhora;
-      if (name === 'toss') return sampleTime < tossRelease;
-      if (name === 'pick_up') {
-        if (state.finale?.stage === 'pickup') return sampleTime >= pickupContact;
-        if (state.neighbour.stepId === 'grab_bag') return sampleTime >= grabBagContact;
-      }
-      if (name === 'drop_bag') return sampleTime < dropBagContact;
-      return state.neighbour.carryingBag;
-    }
+    bagInHand(state) { return state.world.bagLocation === 'neighbour'; }
+    bagSprite(state) { return state.world.bagTorn ? 'trash_bag_torn' : 'trash_bag'; }
 
-    heldProp(actor, name, ctx, hand, id, height, anchor, tilt, upright = true, effect) {
+    heldProp(actor, name, ctx, hand, id, height, anchor, tilt, upright = true, effect, binTransform) {
       const image = layers.props[id];
       if (!image) return;
       const width = height * image.width / image.height;
       ctx.save();
+      if (binTransform) {
+        const handTransform = ctx.getTransform();
+        ctx.setTransform(binTransform);
+        ctx.beginPath();
+        ctx.rect(bagInBin.x - 55, cabinet.top - 50, 110, cabinet.rim - cabinet.top + 50);
+        ctx.clip();
+        ctx.setTransform(handTransform);
+      }
       const grip = root.Puppet.gripPoint(hand, this.itemGrip);
       ctx.translate(grip[0], grip[1]);
       const angle = actor.rearReach && name === 'near_hand' ? 0 : actor.transforms[actor.skeleton.byName[name].index].angle;
@@ -1001,24 +1244,29 @@
       this.drawDoorGrip(this.frames.tima, name, ctx, hand);
       const time = this.tima.sampleTime;
       const id = this.playerItem;
-      if (name !== 'near_hand' || !id) return;
       const scale = this.frames.tima.scale;
+      const carrying = this.state.world.bagLocation === 'player';
+      if (name === 'far_hand' && carrying && id !== 'trash_bag') {
+        this.heldProp(this.tima, name, ctx, hand, 'trash_bag', propHeight.trash_bag / scale, handAnchors.trash_bag, 0);
+      }
+      if (name !== 'near_hand' || !id) return;
+      if (id === 'trash_bag' && !carrying) return;
+      if (this.tima.name === 'cabinet' && time < CABINET_TIMING.take) return;
       if (this.tima.name === 'sweep') {
         if (this.frames.tima.panLift) {
-          this.heldProp(this.tima, name, ctx, hand, 'husks_dustpan', 26 / scale, handAnchors.husks_dustpan, -.22);
+          this.heldProp(this.tima, name, ctx, hand, 'husks_dustpan', 29 / scale, handAnchors.husks_dustpan, -.10);
         }
         return;
       }
       const pickup = this.tima.name === 'pick_up';
-      if (pickup && time < pickupContact && this.playerActionTarget !== 'seed_husks' ||
-          this.tima.name === 'place' && time >= placeContact) return;
+      if (id !== 'trash_bag' && (pickup && time < pickupContact && this.playerActionTarget !== 'seed_husks' ||
+          this.tima.name === 'place' && time >= placeContact)) return;
       const swing = id === 'trash_bag' && root.Puppet.clips[this.tima.name].gait
         ? Math.sin(this.tima.samplePhase * 2 * Math.PI - 1) * .14 : 0;
       let tilt = id === 'broom' ? broomRestTilt * (1 - smooth((time - pickupContact) / .2)) : swing;
       if (this.tima.name === 'place') {
-        if (this.playerActionTarget === 'tv_remote') tilt = 1.96 * smooth(time / .25);
-        if (this.playerActionTarget === 'sugar_bowl') tilt = 1.08 * smooth(time / .23);
-        if (this.playerActionTarget === 'slippers') tilt = .54 * smooth(time / .27);
+        if (this.playerActionTarget === 'tv_remote') tilt = 2.05 * smooth(time / .25);
+        if (this.playerActionTarget === 'sugar_bowl') tilt = -.95 * smooth(time / .23);
       }
       this.heldProp(this.tima, name, ctx, hand, id, propHeight[id] / scale, handAnchors[id], tilt);
     }
@@ -1027,44 +1275,67 @@
       const time = puppet.sampleTime;
       if (puppet.name === 'toss' || puppet.name === 'inspect_chute') {
         const inspection = id === 'tima';
-        const weight = smooth((time - .10) / .22) * smooth((.94 - time) / .32);
+        const end = inspection ? .94 : .68;
+        const weight = smooth((time - .10) / .22) * smooth((end - time) / .24);
         return this.setActionReach(id, HOTSPOTS.chute.x - actor.facing * (inspection && !this.playerItem ? 2 : 8),
           chuteGripY, weight, 0, -1);
       }
       if (id === 'zhora' && puppet.name === 'boil_kettle') {
         return this.setActionReach(id, kettleHandle.x, kettleHandle.y,
-          smooth((time - .08) / .26) * smooth((1.24 - time) / .28), 0);
+          smooth((time - .08) / .26) * smooth((1.24 - time) / .28), 0, -1, 'near', 'hand_fist');
       }
       if (id === 'zhora' && puppet.name === 'handle_sugar') {
         const lift = smooth((time - .42) / .19) * smooth((.88 - time) / .16);
-        return this.setActionReach(id, this.propX('sugar_bowl') - lift * 18,
-          propY.sugar_bowl - propHeight.sugar_bowl * .79 + 4 * lift,
-          smooth(time / .27) * smooth((1.12 - time) / .13), 0);
+        const reach = this.setActionReach(id, this.propX('sugar_bowl') - lift * 14,
+          propY.sugar_bowl - 4 - 14 * lift,
+          smooth(time / .27) * smooth((1.12 - time) / .13), 0, -1, 'near', 'hand_open');
+        reach.openPalm = true;
+        reach.alignHand = true;
+        reach.handAngle = -1.92;
+        return reach;
+      }
+      if (puppet.name === 'cabinet') {
+        if (time >= 5 / 12 && time < 14 / 12) {
+          const take = CABINET_TIMING.take;
+          const lift = smooth((time - take) / .26);
+          const x = bagInBin.x + (id === 'tima' ? 12 : 4);
+          const y = (id === 'tima' ? cabinet.rim - 7 - lift * 30 : bagInBin.y + 8 - lift * 10);
+          return this.setActionReach(id, x - lift * (id === 'tima' ? 14 : 6), y,
+            smooth((time - 5 / 12) / (2 / 12)) * smooth((14 / 12 - time) / (2 / 12)), 0, -1);
+        }
+        // Zhora closes the leaf with the free hand while keeping the bag upright.
+        const { width } = this.cabinetLeaf(logic.cabinetState(this.state).amount);
+        const useFar = id === 'zhora' && this.bagInHand(this.state);
+        const reach = this.setActionReach(id, cabinet.hingeX - width * .88, cabinet.handleY,
+          time < CABINET_TIMING.open ? smooth(time / .15) : smooth((CABINET_TIMING.end - time) / .16),
+          0, -1, useFar ? 'far' : 'near', useFar ? 'hand_open' : 'hand_fist');
+        if (useFar) reach.openPalm = true;
+        return reach;
       }
       const finalePickup = this.state.finale?.stage === 'pickup';
-      if (id === 'zhora' && puppet.name === 'pick_up' && (actor.stepId === 'grab_bag' || finalePickup)) {
-        const lift = smooth((time - (finalePickup ? pickupContact : grabBagContact)) / .22);
-        const x = finalePickup ? finaleBagX : this.grabBagStep.x - 42;
-        const depth = finalePickup ? .42 : this.grabBagStep.depth;
+      if (id === 'zhora' && puppet.name === 'pick_up' && finalePickup) {
+        const lift = smooth((time - BAG_TIMING.pickup) / .24);
+        const target = this.state.finale.bagSpot;
+        const x = this.propX(target) - (target === 'slippers' ? 15 : 0);
         return this.setActionReach(id, x - lift * 12,
-          floorY(depth) - propHeight.trash_bag * .77 - lift * 42,
-          smooth(time / .22), 0);
+          propY[target] - propHeight.trash_bag * .77 - lift * 42, smooth(time / .22), 0, -1);
       }
       if (id === 'zhora' && puppet.name === 'put_on_slippers') {
         const lift = smooth((time - .47) / .28) * smooth((1.2 - time) / .24);
         return this.setActionReach(id, this.propX('slippers') - 12 * lift,
           propY.slippers - propHeight.slippers * .65 - 19 * lift,
-          smooth((time - .31) / .18) * smooth((1.28 - time) / .18), 0);
+          smooth((time - .31) / .18) * smooth((1.28 - time) / .18), 0, -1, 'near', 'hand_fist');
       }
       if (id === 'zhora' && puppet.name === 'drop_bag' && this.bagInHand(this.state)) {
         return this.setActionReach(id, this.propX('trash_bag'), propY.trash_bag - propHeight.trash_bag * .77,
-          smooth((time - .07) / .50), 4);
+          smooth((time - .07) / .50), 4, -1);
       }
       const target = this.playerActionTarget;
       const item = this.playerItem;
       if (id !== 'tima' || !target || !item || puppet.name === 'sweep') return null;
       const pickup = puppet.name === 'pick_up';
-      const contact = pickup ? pickupContact : placeContact;
+      const contact = item === 'trash_bag' ? (pickup ? BAG_TIMING.pickup : BAG_TIMING.place) :
+        pickup ? pickupContact : placeContact;
       const weight = puppet.skeleton === puppet.back && this.playerActionTarget && wallActions.has(target)
         ? smooth((time - .12) / .12) * smooth((contact + .18 - time) / .18)
         : smooth((time - contact + .15) / .13) * smooth((contact + .14 - time) / .12);
@@ -1075,28 +1346,30 @@
       if (pickup && target === 'broom_dustpan') {
         const toGrip = height * (1 - anchor[1]);
         return this.setActionReach(id, this.propX(target) + Math.sin(broomRestTilt) * toGrip,
-          propY[target] + broomRestBase - Math.cos(broomRestTilt) * toGrip, weight, 0);
+          propY[target] + broomRestBase - Math.cos(broomRestTilt) * toGrip, weight, 0, -1, 'near', 'hand_fist');
       }
-      if (pickup && target === 'kitchen_bin') {
-        return this.setActionReach(id, this.propX(target), H * .657, weight, 0);
-      }
-      const x = this.propX(target) + (anchor[0] - .5) * width * actor.facing;
+      const x = this.propX(target) - (target === 'slippers' ? 15 : 0) + (anchor[0] - .5) * width * actor.facing;
       const y = pickup && target !== 'seed_husks' && target !== 'kitchen_bin'
         ? propY[target] - height * (1 - anchor[1])
         : target === 'sugar_bowl' ? propY[target] - 34 :
           target === 'tv_remote' ? propY[target] - 19 :
-            target === 'slippers' ? propY[target] - height * .65 : propY[target] - 12;
-      return this.setActionReach(id, x, y, weight, target === 'hallway_floor' || target === 'slippers' ? 7 : 0);
+            target === 'slippers' ? propY[target] - height * .77 : propY[target] - 12;
+      const hv = item === 'banana_peel' || item === 'superglue' ? 'hand_pinch' : item === 'trash_bag' ? 'hand_grip' : 'hand_fist';
+      return this.setActionReach(id, x, y, weight, target === 'hallway_floor' || target === 'slippers' ? 7 : 0, -1, 'near', hv);
     }
 
-    setActionReach(id, x, y, weight, lean, bend) {
+    setActionReach(id, x, y, weight, lean, bend = -1, side = 'near', handVariant = 'hand_grip') {
       const reach = this.actionReaches[id];
       reach.x = x;
       reach.y = y;
       reach.weight = weight;
       reach.lean = lean;
       reach.bend = bend;
-      reach.side = 'near';
+      reach.side = side;
+      reach.handVariant = handVariant;
+      reach.openPalm = false;
+      reach.alignHand = false;
+      reach.handAngle = undefined;
       return reach;
     }
 
@@ -1125,7 +1398,7 @@
       const seat = replacement?.layers.find(layer => layer.art.seat);
       const seatY = H * .700;
       const seatBaseline = seat ? seatY + (seat.art.origin[1] - seat.art.seat[1]) * frame.scale : y;
-      const stoveStep = pose === 'boil_kettle' ? 13 * smooth(time / .23) * smooth((1.36 - time) / .21) : 0;
+      const stoveStep = pose === 'boil_kettle' ? 6 * smooth(time / .23) * smooth((1.36 - time) / .21) : 0;
       const tableStep = rear && p && this.playerActionTarget === 'sugar_bowl'
         ? 19 * smooth(time / .25) * smooth((.60 - time) / .15) : 0;
       const baseline = y + (seat ? (seatBaseline - y) * seat.weight : 0) - stoveStep - tableStep;
@@ -1133,8 +1406,10 @@
       let hand = null;
       if (p) {
         head = playerHeads[pose] || (state.neighbour.noticeTimer > 0 ? 'head_scared' : null);
-        if (this.playerItem) hand = 'hand_grip';
-        else if (pose === 'cheer' || pose === 'sneak') hand = 'hand_fist';
+        if (this.playerItem) {
+          hand = this.playerItem === 'trash_bag' ? 'hand_grip' :
+            (this.playerItem === 'banana_peel' || this.playerItem === 'superglue') ? 'hand_pinch' : 'hand_fist';
+        } else if (pose === 'cheer' || pose === 'sneak') hand = 'hand_fist';
         else if (pose === 'pick_up' || pose === 'place') hand = 'hand_pinch';
       } else {
         if (pose === 'startle') head = 'head_shock';
@@ -1143,38 +1418,47 @@
         else if (pose === 'scold' || pose === 'trash_in_slippers') head = 'head_shout';
         else if (pose === 'slip' || pose === 'banana_recover') head = 'head_pain';
         else if (pose === 'husks_in_sugar') head = 'head_disgust';
+        else if (pose === 'think') head = time < .45 ? 'head_sheepish' : 'head_shock';
         else if (pose === 'finale' || pose === 'toss') head = 'head_sheepish';
-        if (pose === 'scold') hand = 'hand_pinch';
-        else if (this.bagInHand(state) || seated || pose === 'drink_tea' ||
+        if (pose === 'handle_sugar') hand = 'hand_open';
+        else if (this.bagInHand(state)) hand = 'hand_grip';
+        else if (pose === 'scold' || seated || pose === 'drink_tea' ||
             pose === 'husks_in_sugar' ||
             pose === 'put_on_slippers' && this.slippersInHand() ||
-            pose === 'boil_kettle' || pose === 'handle_sugar') hand = 'hand_grip';
+            pose === 'boil_kettle') hand = 'hand_fist';
       }
       if (!head && time % 3.7 > 3.55) head = 'head_blink';
       frame.baseline = baseline;
       frame.head = head;
       frame.nearHand = hand;
-      frame.farHand = seated ? 'hand_grip' : null;
+      frame.farHand = seated ? 'hand_fist' : p && state.world.bagLocation === 'player' &&
+        this.playerItem !== 'trash_bag' ? 'hand_grip' : null;
       const atChute = pose === 'toss' || pose === 'inspect_chute';
       const floorTarget = p && ['pick_up', 'place'].includes(pose) &&
-        ['trash_bag', 'hallway_floor', 'slippers'].includes(this.playerActionTarget);
+        ['trash_bag', 'hallway_floor', 'slippers', 'broom_dustpan'].includes(this.playerActionTarget);
       let facing = actor.facing;
       let x = actor.x - (atChute ? facing * (p ? 58 : 84) * smooth(puppet.turnProgress) : 0);
-      if (floorTarget) {
+      if (pose === 'cabinet') {
+        facing = 1;
+        x -= (p ? 22 : 72) * smooth(time / .22) * smooth((CABINET_TIMING.end - time) / .18);
+      } else if (pose === 'pick_up' && !p && state.finale) {
+        const target = state.finale.bagSpot;
+        x += (target === 'slippers' ? -15 : 0) - facing * 43 * smooth(time / .20);
+      } else if (floorTarget) {
         const targetX = this.propX(this.playerActionTarget);
         facing = Math.sign(targetX - actor.x) || facing;
-        const distance = Math.max(22, Math.min(42, Math.abs(targetX - actor.x)));
-        x += (targetX - facing * distance - x) * smooth(time / .18) * smooth((this.actionTimer + .02) / .12);
+        const distance = this.playerActionTarget === 'broom_dustpan' ? 68 : Math.max(32, Math.min(42, Math.abs(targetX - actor.x)));
+        x += (targetX - facing * distance - x) * smooth(time / .18) * smooth(((state.player.action ? state.player.action.duration - state.player.action.time : this.actionTimer) + .02) / .12);
       } else if (pose === 'drop_bag') {
-        x += facing * 34 * smooth(time / .39) * smooth((1.2 - time) / .32);
+        x -= facing * 51 * smooth(time / .39) * smooth((1.2 - time) / .32);
       } else if (pose === 'sweep') {
         facing = this.sweepFacing(actor);
         x += facing * 46 * smooth((time - .87) / .21) * smooth((1.43 - time) / .15);
       } else if (pose === 'boil_kettle') {
         facing = -1;
-        x += 62 * smooth(time / .24) * smooth((1.36 - time) / .18);
+        x += 46 * smooth(time / .24) * smooth((1.36 - time) / .18);
       } else if (pose === 'handle_sugar') {
-        x -= 52 * smooth(time / .20) * smooth((1.14 - time) / .17);
+        x -= 64 * smooth(time / .20) * smooth((1.14 - time) / .17);
       } else if (pose === 'put_on_slippers') {
         x -= 31 * smooth(time / .31) * smooth((1.6 - time) / .22);
       } else if (rear && p && this.playerItem && this.playerActionTarget && !atChute) {
@@ -1204,12 +1488,13 @@
       let farHand = frame.farHand;
       if (sweeping) {
         const holdingBroom = this.reachBroom(frame);
-        hand = 'hand_grip';
-        if (holdingBroom) farHand = 'hand_grip';
+        hand = 'hand_fist';
+        if (holdingBroom) farHand = 'hand_fist';
       }
       if (reach?.gripped || reach?.weight > .3 && reach !== doorReach && puppet.name !== 'toss') {
-        if (reach.side === 'far') farHand = 'hand_grip';
-        else hand = 'hand_grip';
+        const variant = reach.openPalm ? 'hand_open' : (reach.handVariant || 'hand_grip');
+        if (reach.side === 'far') farHand = variant;
+        else hand = variant;
       }
       const fading = p && actor.hiddenIn && puppet.name === 'hide_enter';
       if (fading) ctx.globalAlpha = Math.min(1, this.actionTimer / .17);
@@ -1224,6 +1509,7 @@
         ctx.restore();
       }
       if (doorReach?.gripped) frame.gripTransform = ctx.getTransform();
+      if (!p && puppet.name === 'cabinet') frame.binTransform = ctx.getTransform();
       puppet.drawLayout(ctx, this.actors[id], frame.head, hand, farHand, p ? this.attachPlayer : this.attachNeighbour);
       if (frame.seat) this.drawSofaArms();
       if (sweeping) this.drawBroom(frame);
@@ -1268,13 +1554,19 @@
       if (puppet.sampleTime >= scoopStart) {
         const lift = panLift ? smooth((puppet.sampleTime - 1.08) / .27) : 0;
         puppet.applyReach(this.setActionReach('tima', panX - facing * 49 * lift,
-          panY - 14 - lift * 70, 1, 0));
+          panY - 14 - lift * 70, 1, 0, -1, 'near', 'hand_fist'));
         return false;
       }
-      const near = this.setActionReach('tima', nearX, nearY, 1, 0);
+      const shaftHand = -Math.PI / 2 - frame.broomTilt * facing;
+      const near = this.setActionReach('tima', nearX, nearY, 1, 0, -1, 'near', 'hand_fist');
+      near.alignHand = true;
+      near.handAngle = shaftHand;
       const far = this.sweepFarReach;
       far.x = farX;
       far.y = farY;
+      far.handVariant = 'hand_fist';
+      far.alignHand = false;
+      far.handAngle = undefined;
       puppet.applyReach(near, far);
       return true;
     }
@@ -1287,7 +1579,7 @@
       this.prop('broom', 0, 0, ctx, frame.broomHeight);
       ctx.restore();
       if (frame.puppet.sampleTime < scoopStart) {
-        for (const side of ['near', 'far']) frame.puppet.drawGripFront(ctx, this.actors.tima, side);
+        for (const side of ['near', 'far']) frame.puppet.drawGripFront(ctx, this.actors.tima, side, 'hand_fist');
       }
     }
 
@@ -1300,12 +1592,12 @@
       const { ctx } = this;
       ctx.save();
       ctx.beginPath();
-      ctx.roundRect(x - 7, y - 3, 14, 5, 2);
+      ctx.roundRect(x - 5, y - 1.1, 10, 2.2, 1);
       ctx.clip();
       const zone = ZONES[3];
       ctx.drawImage(image, zone.artX, 0, W, H);
       ctx.restore();
-      frame.puppet.drawGripFront(ctx, this.actors.zhora, 'near');
+      frame.puppet.drawGripFront(ctx, this.actors.zhora, 'near', 'hand_fist');
     }
 
     effect(id, x, y, progress, alpha = 1, ctx = this.ctx, height = fxInfo[id][1]) {
@@ -1324,7 +1616,8 @@
     drawEffects(state, lo, hi) {
       const n = state.neighbour;
       const p = state.player;
-      if (state.finale?.stage === 'toss' && n.x > lo - 110 && n.x < hi + 110) this.drawTossedBag(n);
+      if (state.world.bagLocation === 'flight') this.drawTossedBag(n, state.finale.timer);
+      if (state.finale?.stage === 'think') this.drawThought(n, state.finale.timer);
       for (const e of this.effects) {
         if (e.age < 0 || e.x < lo - 100 || e.x > hi + 100) continue;
         const t = e.age;
@@ -1346,10 +1639,6 @@
           ctx.restore();
         } else this.effect(e.id, x, y, progress, alpha);
       }
-      if (state.world.kettleBoiling && kettleX > lo && kettleX < hi) {
-        const t = (this.clock % 1.2) / 1.2;
-        this.effect('steam_puff', kettleX + t * 12, H * .448 - t * 43, t, .82);
-      }
       if (n.x > lo - 60 && n.x < hi + 60) {
         if (n.noticeTimer > 0) this.effect('exclaim', n.x, floorY(n.depth) - 250, 0);
         if (n.mode === 'angry' || (n.mode === 'scold' && this.zhora.name !== 'startle')) {
@@ -1361,9 +1650,29 @@
       }
     }
 
-    drawTossedBag(actor) {
-      if (this.zhora.sampleTime < tossRelease) return;
-      const t = Math.max(0, this.zhora.time - tossRelease) / .42;
+    drawThought(actor, timer) {
+      const image = layers.fx.thought_chute;
+      if (!image) return;
+      const time = Math.floor(timer * 12 + 1e-8) / 12;
+      const pop = smooth((logic.FINALE_THINK - time) / .20);
+      const scale = (.75 + .25 * smooth(time / .32)) * (.6 + .4 * pop);
+      const width = 152 * scale;
+      const height = width * image.height / image.width;
+      const x = actor.x - 22;
+      const y = floorY(actor.depth) - 230 - height;
+      const { ctx } = this;
+      ctx.save();
+      ctx.beginPath();
+      const reveal = Math.min(1, (1 + Math.floor(time * 12)) / 4);
+      ctx.rect(x, y + height * (1 - reveal), width, height * reveal);
+      ctx.clip();
+      ctx.globalAlpha = pop;
+      ctx.drawImage(image, x, y, width, height);
+      ctx.restore();
+    }
+
+    drawTossedBag(actor, timer) {
+      const t = Math.max(0, timer - BAG_TIMING.toss) / BAG_TIMING.flight;
       if (t >= 1) return;
       const startX = HOTSPOTS.chute.x - actor.facing * 8;
       const startY = chuteGripY;
@@ -1379,10 +1688,9 @@
           hatch.width * W, (hatch.height - .022) * H, 3);
         ctx.clip();
       }
-      ctx.globalAlpha = 1 - smooth((t - .66) / .34);
       ctx.translate(x, y);
       ctx.rotate(actor.facing * (-.15 + .9 * t));
-      this.prop('trash_bag', 0, (1 - handAnchors.trash_bag[1]) * size, ctx, size);
+      this.prop(this.bagSprite(this.state), 0, (1 - handAnchors.trash_bag[1]) * size, ctx, size);
       ctx.restore();
     }
 
@@ -1454,72 +1762,154 @@
 
     drawFrame() {
       const ctx = this.ctx;
-      const ui = this.frameArt;
       const w = this.width;
-      const h = this.height;
-      const curtainHeight = h * 1.03;
-      const curtainWidth = this.curtainWidth;
-      if (ui.curtain_left) {
-        ctx.drawImage(ui.curtain_left, -curtainWidth * .34, 0, curtainWidth, curtainHeight);
+      const { drape, valance } = this.frameArt;
+      if (drape) {
+        this.clearDrapeEdges(drape.edge);
+        const width = drape.image.width / this.dpr;
+        const height = drape.image.height / this.dpr;
+        ctx.drawImage(drape.image, -this.leftDrapeShift, 0, width, height);
         ctx.save();
         ctx.translate(w, 0);
         ctx.scale(-1, 1);
-        ctx.drawImage(ui.curtain_left, -curtainWidth * .34, 0, curtainWidth, curtainHeight);
+        ctx.drawImage(drape.image, -this.rightDrapeShift, 0, width, height);
         ctx.restore();
       }
-      if (ui.curtain_top) ctx.drawImage(ui.curtain_top, 0, -7, w, this.valanceHeight);
-      if (ui.spotlight) {
-        const spot = this.portrait ? 22 : 29;
-        ctx.drawImage(ui.spotlight, w * .15, 5, spot, spot * 1.36);
-        ctx.save();
-        ctx.translate(w * .85, 5);
-        ctx.scale(-1, 1);
-        ctx.drawImage(ui.spotlight, 0, 0, spot, spot * 1.36);
-        ctx.restore();
+      ctx.drawImage(valance, 0, 0, valance.width / this.dpr, valance.height / this.dpr);
+      const ui = layers.ui;
+      const still = this.reducedMotion.matches;
+      const lamp = still || this.clock % 2.6 < 2.25 ? ui.on_air_lamp_lit : ui.on_air_lamp;
+      if (lamp) {
+        const width = this.portrait ? 44 : 54;
+        ctx.drawImage(lamp, (w - width) / 2, this.portrait ? 6 : 9, width, width * lamp.height / lamp.width);
       }
-      const lamp = this.reducedMotion.matches || this.clock % 2.6 < 2.25 ? ui.on_air_lamp_lit : ui.on_air_lamp;
-      if (lamp) ctx.drawImage(lamp, w / 2 - 20, this.portrait ? 1 : 4, 40, 28);
-      const active = this.audienceTimer > 0;
-      const applause = active && this.audience === 'applause';
-      const laughing = active && (this.audience === 'laugh' || this.audience === 'big_laugh' || applause);
-      const height = this.crowdHeight;
-      const crowd = ui.audience_row;
-      const cheering = ui.audience_row_cheer;
-      if (crowd) {
-        const scale = height / 257 * .87;
-        const count = Math.max(3, Math.floor(w / (scale * 162)));
-        const people = crowd.width / crowdCell;
-        const edge = crowdCell * scale / 2 + 6;
-        const spacing = (w - 2 * edge) / (count - 1);
-        const rail = ctx.createLinearGradient(0, this.stageBottom, 0, h);
-        rail.addColorStop(0, '#5f3628');
-        rail.addColorStop(.1, '#352122');
-        rail.addColorStop(1, '#1b1117');
-        ctx.fillStyle = rail;
-        ctx.fillRect(0, this.stageBottom, w, h - this.stageBottom);
-        ctx.fillStyle = '#966142';
-        ctx.fillRect(0, this.stageBottom, w, 2);
-        for (let i = 0; i < count; i++) {
-          const index = i * 7 % people;
-          const phase = this.clock * (laughing ? 12 : 2.1) + i * 1.71;
-          const still = this.reducedMotion.matches;
-          const raised = applause && (still || Math.sin(phase * .48) > -.25);
-          const sprite = raised && cheering ? cheering : crowd;
-          const width = crowdCell * scale;
-          const arc = 4 * Math.sin(Math.PI * (i + .5) / count);
-          const bob = still ? 0 : (laughing ? 4 : 1.6) * (.5 + .5 * Math.sin(phase));
+      this.drawAudience(still);
+    }
+
+    clearDrapeEdges(edge) {
+      this.leftDrapeShift = this.rightDrapeShift = 0;
+      const state = this.state;
+      if (state.phase !== 'playing' || state.finale) return;
+      const clearance = this.coarsePointer.matches || this.pointerType === 'touch' ? 27 : 23;
+      const reach = this.curtainWidth + clearance;
+      for (const id of hotspotIds) {
+        const x = this.originX + this.propX(id) * this.scale;
+        const right = x > this.width / 2;
+        const inset = right ? this.width - x : x;
+        if (inset >= reach || inset <= -clearance || !hotspotAvailable(state, id)) continue;
+        const y = this.originY + (propY[id] - markerOffset[id]) * this.scale;
+        if (y < this.stageTop || y > this.stageBottom) continue;
+        let cloth = 0;
+        for (let line = Math.max(0, Math.floor(y - clearance)); line <= y + clearance && line < edge.length; line++) {
+          cloth = Math.max(cloth, edge[line]);
+        }
+        // Let the sides settle back as each prop moves off camera.
+        const shift = (cloth + clearance - Math.max(0, inset)) * smooth(1 + inset / clearance);
+        if (right) this.rightDrapeShift = Math.max(this.rightDrapeShift, shift);
+        else this.leftDrapeShift = Math.max(this.leftDrapeShift, shift);
+      }
+    }
+
+    drawAudience(still) {
+      const art = this.audienceArt;
+      const mode = this.audienceTimer > 0 ? this.audience : 'idle';
+      const tick = still ? 0 : root.Puppet.poseTime(this.clock);
+      if (art.tick !== tick || art.mode !== mode || art.since !== this.audienceSince || art.still !== still) {
+        art.tick = tick;
+        art.mode = mode;
+        art.since = this.audienceSince;
+        art.still = still;
+        this.paintAudience(art, tick, mode, still);
+      }
+      this.ctx.drawImage(art.canvas, 0, this.stageBottom,
+        art.canvas.width / this.dpr, art.canvas.height / this.dpr);
+    }
+
+    paintAudience(art, time, mode, still) {
+      const { ctx, rail } = art;
+      ctx.fillStyle = rail;
+      ctx.fillRect(0, 0, this.width, this.crowdHeight + 1);
+      ctx.fillStyle = '#a66a48';
+      ctx.fillRect(0, 0, this.width, 2);
+      ctx.fillStyle = '#602f2c';
+      ctx.fillRect(0, 2, this.width, 4);
+
+      const age = still ? .72 : Math.max(0, time - this.audienceSince);
+      const applause = mode === 'applause';
+      const laughing = mode === 'laugh' || mode === 'big_laugh';
+      const flinch = mode === 'boo' || mode === 'gasp' || mode === 'ooh';
+      for (const seat of art.seats) {
+        const { row, x, y, size, cast, phase, pace, shiftPeriod, travel } = seat;
+        const breath = still ? 0 : Math.sin(time * pace + phase);
+        const shift = still ? 0 : Math.pow(Math.max(0, Math.sin(time * 6.283 / shiftPeriod + phase)), 10);
+        const direction = cast % 2 ? 1 : -1;
+        let tilt = breath * .026 + shift * direction * .11;
+        let bob = breath * size * .015 - shift * size * .018;
+        let lean = shift * direction * size * .036;
+        // Applause runs across the house. A gasp hits almost together before the seats settle.
+        const local = age - travel * (flinch ? .21 : 1);
+        if (local > 0 && !still) {
+          if (laughing) {
+            const strong = mode === 'big_laugh' ? 1.4 : 1;
+            const shake = Math.sin(local * (17 + pace) + phase);
+            const throwBack = cast % 3 === 0 ? Math.pow(Math.max(0, Math.sin(local * 4 + phase)), 4) : 0;
+            const force = smooth(local * 8) * strong;
+            bob -= (shake * .036 + throwBack * .074) * size * force;
+            tilt += (shake * .053 + throwBack * direction * .15) * force;
+          } else if (flinch) {
+            const recoil = smooth(local * 20) * Math.exp(-local * (mode === 'boo' ? 2.4 : 3.6));
+            bob -= size * .13 * recoil;
+            lean -= size * .13 * recoil;
+            tilt -= .32 * recoil;
+            if (mode === 'boo') tilt += Math.sin(local * 15 + phase) * .1 * Math.exp(-local);
+          }
+        }
+
+        const sprite = art.cast[row];
+        if (sprite) {
           ctx.save();
-          ctx.translate(edge + i * spacing, h - 3 - arc - bob);
-          if (!still && laughing) ctx.rotate(Math.sin(phase) * .047);
-          ctx.drawImage(sprite, index * crowdCell, 0, crowdCell, sprite.height,
-            -width / 2, -sprite.height * scale, width, sprite.height * scale);
+          ctx.translate(x + lean, y + bob);
+          ctx.rotate(tilt);
+          if (applause && local > 0) {
+            const lift = still ? .88 : smooth(local * 4) * (.73 + .27 * Math.sin(local * 5 - travel * 3));
+            const clap = still ? 0 : .5 + .5 * Math.cos(local * (15 + pace) + phase);
+            this.drawClappingHands(art, seat, lift, clap);
+          }
+          ctx.drawImage(sprite, cast % 4 * crowdCell, Math.floor(cast / 4) * crowdCell, crowdCell, crowdCell,
+            -size / 2, -size, size, size);
           ctx.restore();
         }
+
+        const chair = art.chair[row];
+        if (chair) {
+          const width = size * 1.04;
+          ctx.drawImage(chair, x - width / 2, y - size * .28, width, width * chair.height / chair.width);
+        }
       }
-      if (laughing) {
-        const t = this.clock * 1.4 % 1;
-        this.effect('laugh_burst', w * .23, h - height - 11, t, .9, ctx, 31);
-        this.effect('laugh_burst', w * .79, h - height - 7, (t + .34) % 1, .9, ctx, 26);
+    }
+
+    drawClappingHands(art, { row, y, size, cast }, lift, clap) {
+      const hands = art.hands[row];
+      const sleeve = art.sleeves[row]?.[cast];
+      if (!hands || !sleeve) return;
+      const ctx = art.ctx;
+      const wristX = size * (.44 - .21 * clap);
+      const wristY = -Math.min(size * (.33 + .48 * lift), y - size * .36 - 6);
+      const handHeight = size * .34;
+      const handWidth = handHeight * (hands.width / 2) / hands.height;
+      const elbowY = -size * (.29 + .14 * lift);
+      const overlap = size * .10;
+      for (let side = -1; side <= 1; side += 2) {
+        const elbowX = side * size * .43;
+        drawSleeve(ctx, sleeve, elbowX, elbowY, side * size * .18, -size * .20, overlap);
+        drawSleeve(ctx, sleeve, side * wristX, wristY, elbowX, elbowY, overlap);
+        ctx.save();
+        ctx.translate(side * wristX, wristY);
+        ctx.scale(-side, 1);
+        ctx.rotate(.13 + .66 * clap);
+        ctx.drawImage(hands, cast % 2 * hands.width / 2, 0, hands.width / 2, hands.height,
+          -handWidth / 2, -handHeight + size * .04, handWidth, handHeight);
+        ctx.restore();
       }
     }
 
@@ -1753,7 +2143,7 @@
     }
 
     markerBehindOverlay(state, x, y, w, h, margin) {
-      if (state.phase !== 'playing' || state.finale) return false;
+      if (state.phase !== 'playing' || state.finale || state.cutaway) return false;
       for (const id of hotspotIds) {
         const markerX = this.propX(id);
         const markerY = propY[id] - markerOffset[id];
@@ -1791,7 +2181,10 @@
       for (const zone of ZONES) {
         if (zone.x1 < lo || zone.x0 > hi) continue;
         const image = this.rooms[zone.id];
-        if (image) ctx.drawImage(image, zone.artX, 0, W, H);
+        if (image) {
+          ctx.drawImage(image, zone.artX, 0, W, H);
+          if (zone.id === 'kitchen') this.drawCabinet(state);
+        }
         else {
           ctx.fillStyle = '#7d7165';
           ctx.fillRect(zone.artX, 0, W, H);
@@ -1811,6 +2204,11 @@
         this.drawDoorway(seam, door);
       }
       this.drawProps(state, lo - 90, hi + 90);
+      // The kettle stands behind whoever is at the stove, so its steam goes under the actors.
+      if (state.world.kettleBoiling && kettleX > lo && kettleX < hi) {
+        const t = (this.clock % 1.2) / 1.2;
+        this.effect('steam_puff', kettleX + t * 12, H * .448 - t * 43, t, .82);
+      }
       const tima = this.frames.tima;
       const zhora = this.frames.zhora;
       this.setFrameActor(tima, this.doorActors.tima || this.finalePlayer || this.caughtPose || state.player);
@@ -1863,9 +2261,9 @@
       ctx.restore();
       ctx.drawImage(this.vignette, 0, 0, w, h);
       this.drawFrame();
-      if (state.phase === 'playing' && !state.finale) this.drawMarkers(state);
+      if (state.phase === 'playing' && !state.finale && !state.cutaway) this.drawMarkers(state);
     }
   }
 
-  root.GameRender = { Renderer, loadAssets, leafRegistration, displayDoorAmount, pullDoorStage };
+  root.GameRender = { Renderer, loadAssets, leafRegistration, displayDoorAmount, pullDoorStage, valanceTiles, audienceSeats, handAnchors };
 })(window);

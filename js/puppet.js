@@ -2,6 +2,7 @@
   'use strict';
 
   const RAD = Math.PI / 180;
+  const MAX_WRIST_DEG = 65;
   const POSE_FPS = 12; // Set to 0 for continuous body poses.
   const poseTime = (seconds, fps = POSE_FPS) => fps ? Math.floor(seconds * fps + 1e-8) / fps : seconds;
   const ease = t => t * t * (3 - 2 * t);
@@ -169,14 +170,14 @@
     sneak: gait(.87, 78, 46, 12, 10),
     shuffle: gait(.83, 78, 30, 13, 2),
     inspect_chute: clip(.96, [[0, {}], [.5, { torso: -4 }], [1, {}]]),
-    boil_kettle: clip(1.36, [[0, {}], [.30, { torso: 9, head: 11, ...A(-45, -28) }],
-      [.65, { torso: 9, head: 11, ...A(-45, -28) }], [1, {}]]),
-    handle_sugar: clip(1.14, [[0, {}], [.39, { torso: 9, head: 10, ...A(-45, -26) }],
-      [.70, { torso: 6, head: 12, ...A(-30, -49) }], [1, {}]]),
-    sweep: clip(1.42, [[0, { ...L(-17, 34, -17, -14, 30, -16), torso: 19, head: -10 }],
-      [.25, { ...L(-20, 38, -18, -17, 34, -17), torso: 27, head: -14 }],
-      [.54, { ...L(-21, 40, -19, -16, 33, -17), torso: 29, head: -15 }],
-      [.76, { ...crouch, ...A(-35, -20) }], [1, { torso: 11, head: -6 }]]),
+    boil_kettle: clip(1.36, [[0, {}], [.30, { torso: 5, head: 6, ...A(-45, -32) }],
+      [.65, { torso: 5, head: 6, ...A(-45, -32) }], [1, {}]]),
+    handle_sugar: clip(1.14, [[0, {}], [.39, { torso: 7, head: 8, ...A(-42, -32) }],
+      [.70, { torso: 5, head: 10, ...A(-32, -52) }], [1, {}]]),
+    sweep: clip(1.42, [[0, { ...L(-17, 34, -17, -14, 30, -16), pelvis: 10, torso: 10, head: -10 }],
+      [.25, { ...L(-20, 38, -18, -17, 34, -17), pelvis: 14, torso: 14, head: -14 }],
+      [.54, { ...L(-21, 40, -19, -16, 33, -17), pelvis: 15, torso: 15, head: -15 }],
+      [.76, { ...crouch, ...A(-35, -20) }], [1, { pelvis: 5, torso: 6, head: -6 }]]),
     pick_up: clip(.55, [[0, { torso: -5 }], [.43, { ...lift, ...A(-50, -18) }], [.62, { ...lift, ...A(-54, -19) }],
       [1, { ...A(-18, -37), head: 5 }]]),
     place: clip(.58, [[0, { torso: -6, ...A(-19, -40) }], [.53, { ...floorPlace, ...A(-51, -17) }],
@@ -184,24 +185,30 @@
     hide_enter: clip(.29, [[0, {}], [.38, { ...crouch, ...A(-40, -60) }], [1, { ...crouch, ...A(-52, -40), x: 65 }]]),
     caught: clip(.74, [[0, {}], [.24, { ...scared, y: -12, stretch: .025 }], [.62, scared], [1, scared]]),
     cheer: clip(.9, [[0, crouch], [.38, { ...A(-155, -12), ...B(-160, -5), y: -57, stretch: .028 }], [.7, { ...crouch, y: 22, stretch: -.04 }], [1, { ...A(-124, -17), ...B(-138, -15) }]], true),
-    sit_tv: clip(1.8, [[0, { ...sit, ...A(-48, -20), ...B(-17, -52) }], [.35, { ...sit, ...A(-53, -15), ...B(-37, -123), head: 8 }], [.55, { ...sit, ...A(-48, -20), ...B(-45, -108), head: -2 }], [1, { ...sit, ...A(-48, -20), ...B(-17, -52) }]], true),
+    sit_tv: clip(1.8, [[0, { ...sit, ...A(-44, -22, -4), ...B(-28, -60) }], [.35, { ...sit, ...A(-48, -18, -4), ...B(-46, -88), head: 6 }], [.55, { ...sit, ...A(-44, -22, -4), ...B(-50, -78), head: -2 }], [1, { ...sit, ...A(-44, -22, -4), ...B(-28, -60) }]], true),
     carry_bag: gait(.88, 74, 25, 5, -2),
     drop_bag: clip(1.2, [[0, {}], [.49, { ...lift, ...A(-24, -14) }],
       [.65, { ...lift, ...A(-29, -17) }], [1, {}]]),
     put_on_slippers: clip(1.6, [[0, {}], [.52, { ...lift, ...A(-35, -14) }],
       [.72, { ...floorPlace, ...A(-38, -14), torso: 55, head: -28 }], [1, {}]]),
-    drink_tea: clip(2.25, [[0, { ...A(-20, -47) }], [.44, { ...A(-38, -121, 45), torso: -6, head: -13 }], [.66, { ...A(-39, -123, 39), head: -15 }], [1, { ...A(-20, -47) }]], true),
+    drink_tea: clip(2.25, [[0, { ...A(-28, -58, -6.5) }], [.24, { ...A(-62, -45, 10), torso: 1, head: 2 }], [.44, { ...A(-86, -60, 19), torso: 2, head: 1 }], [.66, { ...A(-88, -58, 18), torso: 2, head: 2 }], [.85, { ...A(-54, -50, 6), torso: 1 }], [1, { ...A(-28, -58, -6.5) }]], true),
     notice: clip(1.5, [[0, {}], [.2, { ...A(15, -41), ...B(-24, -31), torso: -9, head: 12, stretch: .02 }], [.62, { ...A(-9, -41), torso: 8, head: 10 }], [1, { torso: 12, head: 2 }]]),
     startle: clip(.30, [[0, {}],
       [.30, { ...A(-37, -53), ...B(12, -43), torso: -13, head: 14, y: -13, stretch: .028 }],
       [.65, { ...A(-33, -69), ...B(8, -35), torso: -9, head: 10, y: -4 }],
       [1, { ...A(-28, -63), torso: -4 }]]),
-    scold: clip(1.2, [[0, { torso: -4, ...A(-28, -63) }], [.27, { torso: 15, head: 9, ...A(-103, -5, 10) }], [.62, { torso: 8, head: -6, ...A(-96, -8) }], [1, { torso: 13, ...A(-94, -8) }]]),
+    scold: clip(1.2, [[0, { torso: -3, ...A(-28, -63) }], [.27, { torso: 8, head: 7, ...A(-74, -36, -6) }], [.62, { torso: 5, head: -5, ...A(-64, -46, -4) }], [1, { torso: 8, ...A(-70, -38, -6) }]]),
     trash_in_slippers: clip(.84, [[0, { ...crouch, y: 14, stretch: -.025 }], [.37, hop], [.59, { ...hop, y: -31, torso: 8 }], [.83, { ...hop, y: 9, stretch: -.04 }], [1, { ...crouch, y: 14 }]], true),
-    husks_in_sugar: clip(3.5, [[0, { ...A(-41, -111, 36), head: -9 }], [.08, { ...A(-48, -106, 38), torso: -19, head: -12, stretch: -.025 }], [.17, { ...A(-64, -10), ...B(44, -15), torso: 26, head: 23, stretch: .04 }], [.5, { ...A(-38, -30), torso: 13, head: -7 }], [1, { head: -9, torso: -5, ...A(-22, -48) }]]),
-    glue_on_remote: clip(.71, [[0, { ...A(-66, -14), ...B(-45, -60), torso: -11, head: 16 }], [.28, { ...A(-107, -27, -20), torso: -17, head: -9 }], [.67, { ...A(-53, -18, 28), ...B(55, -38), torso: 9, head: 3 }], [1, { ...A(-66, -14), ...B(-45, -60), torso: -11, head: 16 }]], true),
+    husks_in_sugar: clip(3.5, [[0, { ...A(-86, -60, 19), torso: 2, head: 1 }], [.08, { ...A(-84, -62, 18), torso: -8, head: -8, stretch: -.02 }], [.17, { ...A(-48, -42, -2), ...B(34, -18), torso: 16, head: 16, stretch: .035 }], [.5, { ...A(-34, -52, -4), torso: 8, head: -6 }], [1, { head: -5, torso: -2, ...A(-28, -58, -6.5) }]]),
+    glue_on_remote: clip(.71, [[0, { ...A(-56, -24, -6), ...B(-38, -56), torso: -8, head: 12 }], [.28, { ...A(-76, -54, -14), ...B(-24, -64), torso: -12, head: -8 }], [.67, { ...A(-44, -28, 12), ...B(28, -36), torso: 6, head: 4 }], [1, { ...A(-56, -24, -6), ...B(-38, -56), torso: -8, head: 12 }]], true),
     slip: clip(1, [[0, { torso: 10, y: 6 }], [.23, { ...L(-59, 22, 31, -48, 53, -5), ...A(-137, -21), ...B(-109, -39), pelvis: -31, y: -37, x: 47 }], [.47, { ...lying, pelvis: -74, y: 140, stretch: .037 }], [.58, { ...lying, y: 177, stretch: -.05 }], [.72, { ...lying, y: 155 }], [1, lying]]),
     banana_recover: clip(2.5, [[0, lying], [.35, { ...crouch, ...A(14, -32), pelvis: -20, y: 90, stretch: -.025 }], [.68, { ...A(-45, -36), torso: 8, head: -10 }], [1, {}]]),
+    cabinet: clip(20 / 12, [[0, {}], [.22, { torso: 11, head: -7, ...A(-36, -48) }],
+      [.34, { ...crouch, ...A(-50, -27) }], [.45, { ...crouch, ...A(-43, -26) }],
+      [.63, { torso: 6, head: -7, ...A(-17, -44) }], [.84, { torso: 7, ...A(-33, -43) }], [1, {}]]),
+    think: clip(1.75, [[0, {}], [.16, { torso: 3, head: 7, ...A(-48, -88, 6) }],
+      [.48, { torso: 0, head: -14, ...A(-50, -86, 8) }], [.77, { head: -8, torso: -3 }],
+      [.88, { head: 6, torso: 3 }], [1, {}]]),
     finale: gait(1.01, 74, 25, 6, 4),
     toss: clip(.8, [[0, { ...A(-26, -45) }], [.47, { ...A(-95, -22), torso: 9 }], [.72, { ...A(-123, -8), head: -10 }], [1, {}]])
   };
@@ -218,10 +225,12 @@
     for (const key of channelNames) output[key] = (a[key] || 0) * (1 - weight) + (b[key] || 0) * weight;
   }
 
-  function chainGeometry(upper, lower, a, b) {
+  function chainGeometry(upper, lower, a, b, bendLimit = 0) {
     const first = Math.hypot(a[0], a[1]);
     const second = Math.hypot(b[0], b[1]);
-    return { upper, lower, first, second, min: Math.abs(first - second) + .01, max: first + second - .01,
+    const straight = Math.hypot(a[0] + b[0], a[1] + b[1]);
+    const max = bendLimit < 0 ? Math.min(first + second - .01, straight - .01) : first + second - .01;
+    return { upper, lower, first, second, min: Math.abs(first - second) + .01, max,
       firstAngle: Math.atan2(a[1], a[0]), secondAngle: Math.atan2(b[1], b[0]) };
   }
 
@@ -252,9 +261,9 @@
   }
 
   const bodyWindows = {
-    pick_up: ['lift', .14, .50, .10], place: ['place', .19, .53, .10],
-    sweep: ['scoop', .88, 1.41, .13], drop_bag: ['lift', .27, 1.10, .16],
-    put_on_slippers: ['slippers', .31, 1.51, .18]
+    pick_up: ['lift', 2 / 12, 6 / 12], place: ['place', 3 / 12, 6 / 12],
+    sweep: ['scoop', 11 / 12, 17 / 12], drop_bag: ['lift', 4 / 12, 13 / 12],
+    put_on_slippers: ['slippers', 4 / 12, 17 / 12], cabinet: ['lift', 5 / 12, 14 / 12]
   };
   const bodyParts = new Set(['torso', 'pelvis', 'far_thigh', 'far_shin', 'far_foot',
     'near_thigh', 'near_shin', 'near_foot']);
@@ -278,25 +287,30 @@
     if (name === 'sit_tv' || name === 'glue_on_remote') return ['seat', 1];
     const timing = bodyWindows[name];
     if (!timing) return [];
-    const [id, begin, end, blend] = timing;
-    return [id, ramp((time - begin) / blend) * ramp((end - time) / blend)];
+    const [id, begin, end] = timing;
+    return [id, time + 1e-8 >= begin && time + 1e-8 < end ? 1 : 0];
+  }
+
+  function bodyArt(art, footwear) {
+    const variant = footwear && art.variants?.[footwear];
+    return variant ? { ...art, ...variant } : art;
   }
 
   function bodyPose(actor) {
-    const layers = actor.bodyWeights.filter(layer => layer.weight > 0).map(({ art, weight }) => ({ art, weight }));
-    if (!layers.length) return null;
-    const primary = layers.reduce((a, b) => a.weight >= b.weight ? a : b);
-    return { art: primary.art, weight: primary.weight, layers };
+    const active = actor.bodyWeights.find(layer => layer.weight >= 1);
+    if (!active) return null;
+    const art = bodyArt(active.art, actor.footwear);
+    return { art, weight: 1, layers: [{ art, weight: 1 }] };
   }
 
   function broomPose(x, floor, facing, seconds, unit = 1, out = {}) {
     const wave = Math.sin(seconds * 2 * Math.PI / .56);
     const finish = ease(Math.max(0, Math.min(1, (seconds - .67) / .26)));
     const park = ease(Math.max(0, Math.min(1, (seconds - .93) / .15)));
-    const tilt = (.34 + .09 * wave) * (1 - finish) + .45 * finish + .92 * park;
+    const tilt = (.34 + .09 * wave) * (1 - finish) + .45 * finish - .65 * park;
     out.broomTilt = facing * tilt;
     out.broomHeight = 143 * unit;
-    out.broomX = x + facing * ((89 + 16 * wave) * (1 - finish) + 107 * finish + 13 * park) * unit;
+    out.broomX = x + facing * ((89 + 16 * wave) * (1 - finish) + 107 * finish + 22 * park) * unit;
     out.broomY = floor + (1 - 7 * Math.sin(tilt)) * unit;
     const dx = Math.sin(out.broomTilt) * out.broomHeight;
     const dy = Math.cos(out.broomTilt) * out.broomHeight;
@@ -348,12 +362,16 @@
     const wrist = difference(hand.part.attach, fore.part.pivot);
     const grip = gripPoint(hand.part.variants.hand_grip);
     const b = [wrist[0] + grip[0], wrist[1] + grip[1]];
+    const fist = hand.part.variants.hand_fist || hand.part;
+    const fistGrip = gripPoint(fist);
+    const fistEnd = [wrist[0] + fistGrip[0], wrist[1] + fistGrip[1]];
     const attach = difference(upper.part.attach, upper.parent.part.pivot);
     const open = hand.part.variants.hand_open || hand.part;
     const palmGrip = open && palm ? difference(open.size.map((size, i) => size * palm[i]), open.pivot) : grip;
     const palmEnd = [wrist[0] + palmGrip[0], wrist[1] + palmGrip[1]];
-    return { chain: chainGeometry(upper, fore, a, b), palmChain: chainGeometry(upper, fore, a, palmEnd),
-      wristChain: chainGeometry(upper, fore, a, wrist), hand, grip, palmGrip, attach };
+    return { chain: chainGeometry(upper, fore, a, b, -1), fistChain: chainGeometry(upper, fore, a, fistEnd, -1),
+      palmChain: chainGeometry(upper, fore, a, palmEnd, -1), wristChain: chainGeometry(upper, fore, a, wrist, -1),
+      hand, grip, fistGrip, palmGrip, attach };
   }
 
   class Actor {
@@ -430,7 +448,7 @@
       for (const key of channelNames) this.pose[key] = this.previous[key] = 0;
     }
 
-    update(name, dt, restart = false, motion, allowBody = true) {
+    update(name, dt, restart = false, motion, allowBody = true, at = null) {
       const animation = clips[name];
       if (name !== this.name || restart) {
         for (const key of channelNames) this.previous[key] = this.pose[key];
@@ -443,7 +461,7 @@
         this.sampleTime = -1;
         this.samplePhase = this.phase;
       }
-      this.time += dt;
+      this.time = at === null ? this.time + dt : at;
       const sampleTime = poseTime(this.time);
       this.blend = Math.min(1, this.blend + dt / .12);
       if (animation.gait) {
@@ -457,10 +475,9 @@
       this.sampleTime = sampleTime;
       const weight = ease(this.blend);
       if (this.bodyWeights.length) {
-        // Use the same transition clock as the joints, with the weight at
-        // interruption as the starting point for each piece of art.
+        // Stop-motion replacement: hard cut on the 12 Hz pose step, never a dissolve.
         const [key, target] = allowBody ? bodyTarget(name, sampleTime) : [];
-        for (const layer of this.bodyWeights) layer.weight = mix(layer.previous, layer.key === key ? target : 0, weight);
+        for (const layer of this.bodyWeights) layer.weight = layer.key === key && target >= 1 ? 1 : 0;
       }
       for (const key of channelNames) this.pose[key] = this.previous[key] * (1 - weight) + this.pose[key] * weight;
       // Stance constraints follow world distance on every render. The upper
@@ -566,23 +583,17 @@
       if (layers.length) {
         const oldNeck = this.transforms[this.skeleton.byName.head.index];
         for (const { art, weight } of layers) {
+          if (weight < 1) continue;
           const { origin, anchors } = art;
-          const blend = ramp(weight);
-          const neckToSole = origin[1] - anchors.head[1];
-          const oldHeight = (baseline - oldNeck.y) / neckToSole;
-          const heightScale = mix(Math.max(.78, Math.min(1.25, oldHeight)), 1, blend);
-          const neckAlignedX = mix(oldNeck.x - anchors.head[0], rig.rootPosition[0] - origin[0], blend);
-          // During a seat transition, bring the shoes toward the articulated
-          // stance while keeping the neck registered to the body.
-          const shear = art.seat ? (support.x - neckAlignedX - art.contactX) * (1 - weight ** 2) / neckToSole : 0;
-          const x = neckAlignedX - shear * anchors.head[1];
-          const y = baseline - origin[1] * heightScale;
-          const replacement = { art, weight, x, y, heightScale, shear };
+          const x = rig.rootPosition[0] - origin[0];
+          const y = baseline - origin[1];
+          const replacement = { art, weight: 1, x, y, heightScale: 1, shear: 0 };
           replacements.push(replacement);
           if (art === bodyVariant.art) this.replacement = replacement;
-          supportX += (x + art.contactX + shear * origin[1] - support.x) * weight;
+          supportX = x + art.contactX;
+          break;
         }
-        solve(this.skeleton, pose, this.transforms, replacements);
+        if (replacements.length) solve(this.skeleton, pose, this.transforms, replacements);
       }
       const tx = x + (pose.x - rig.rootPosition[0]) * sx;
       const ty = y - baseline * sy;
@@ -597,10 +608,10 @@
       return result;
     }
 
-    gripRange(side, lean, openPalm = false, handAngle) {
+    gripRange(side, lean, openPalm = false, handAngle, fist = false) {
       const arm = this.arms[side];
       const { attach } = arm;
-      const chain = handAngle !== undefined ? arm.wristChain : openPalm ? arm.palmChain : arm.chain;
+      const chain = handAngle !== undefined ? arm.wristChain : openPalm ? arm.palmChain : fist ? arm.fistChain : arm.chain;
       const torso = this.transforms[chain.upper.parent.index];
       const angle = torso.angle + lean * RAD;
       const cos = Math.cos(angle);
@@ -610,7 +621,7 @@
       out.y = torso.y + attach[0] * sin + attach[1] * cos;
       out.angle = angle;
       if (this.replacements.length) blendSocket(out, chain.upper.name, angle, this.replacements);
-      const [gx, gy] = openPalm ? arm.palmGrip : arm.grip;
+      const [gx, gy] = openPalm ? arm.palmGrip : fist ? arm.fistGrip : arm.grip;
       const handCos = Math.cos(handAngle ?? 0);
       const handSin = Math.sin(handAngle ?? 0);
       out.gripX = handAngle === undefined ? 0 : gx * handCos - gy * handSin;
@@ -631,9 +642,10 @@
       const { tx, ty, sx, sy } = this.layoutResult;
       const { weight, side = 'near' } = reach;
       const lean = reach.lean * weight;
-      const handAngle = reach.contact ? reach.handAngle : undefined;
-      const base = this.gripRange(side, lean, reach.openPalm, handAngle);
-      const { chain, palmChain, wristChain, hand } = this.arms[side];
+      const fist = reach.handVariant === 'hand_fist';
+      const handAngle = reach.contact || reach.alignHand ? reach.handAngle : undefined;
+      const base = this.gripRange(side, lean, reach.openPalm, handAngle, fist);
+      const { chain, fistChain, palmChain, wristChain, hand } = this.arms[side];
       const pose = this.reachPose;
       for (const key of channelNames) pose[key] = this.layoutPose[key];
       pose.torso += lean;
@@ -647,28 +659,42 @@
         }
         return;
       }
-      const arm = handAngle !== undefined ? wristChain : reach.openPalm ? palmChain : chain;
+      const arm = handAngle !== undefined ? wristChain : reach.openPalm ? palmChain : fist ? fistChain : chain;
+      // Human elbows bend anteriorly (negative local forearm angle).
       const lowerAngle = bendChain(pose, arm, base, base.angle, targetX - base.gripX, targetY - base.gripY,
-        reach.bend ?? -1, weight);
-      mixAngle(pose, hand, handAngle === undefined ? 0 : (handAngle - lowerAngle) / RAD, weight);
+        -1, weight);
+      let wristDeg = 0;
+      if (handAngle !== undefined) {
+        const raw = Math.atan2(Math.sin(handAngle - lowerAngle), Math.cos(handAngle - lowerAngle)) / RAD;
+        wristDeg = Math.max(-MAX_WRIST_DEG, Math.min(MAX_WRIST_DEG, raw));
+      }
+      mixAngle(pose, hand, wristDeg, weight);
       if (second) {
-        const arm = this.arms[second.side];
-        const other = this.gripRange(second.side, lean);
-        bendChain(pose, arm.chain, other, other.angle, (second.x - tx) / sx, (second.y - ty) / sy,
-          second.bend ?? -1, second.weight);
-        mixAngle(pose, arm.hand, 0, second.weight);
+        const sArm = this.arms[second.side];
+        const sFist = second.handVariant === 'hand_fist';
+        const sHandAngle = second.contact || second.alignHand ? second.handAngle : undefined;
+        const other = this.gripRange(second.side, lean, second.openPalm, sHandAngle, sFist);
+        const sChain = sHandAngle !== undefined ? sArm.wristChain : second.openPalm ? sArm.palmChain : sFist ? sArm.fistChain : sArm.chain;
+        const sLower = bendChain(pose, sChain, other, other.angle,
+          (second.x - tx) / sx - other.gripX, (second.y - ty) / sy - other.gripY, -1, second.weight);
+        let sWrist = 0;
+        if (sHandAngle !== undefined) {
+          const raw = Math.atan2(Math.sin(sHandAngle - sLower), Math.cos(sHandAngle - sLower)) / RAD;
+          sWrist = Math.max(-MAX_WRIST_DEG, Math.min(MAX_WRIST_DEG, raw));
+        }
+        mixAngle(pose, sArm.hand, sWrist, second.weight);
       }
       solve(this.skeleton, pose, this.transforms, this.replacements);
     }
 
-    gripPosition(layout, side, openPalm = false) {
+    gripPosition(layout, side, openPalm = false, fist = false) {
       if (side === 'near' && this.rearReach) {
         this.grip.x = layout.tx + this.rearReach.targetX * layout.sx;
         this.grip.y = layout.ty + this.rearReach.targetY * layout.sy;
         return this.grip;
       }
-      const { hand, grip, palmGrip } = this.arms[side];
-      const [x, y] = openPalm ? palmGrip : grip;
+      const { hand, grip, fistGrip, palmGrip } = this.arms[side];
+      const [x, y] = openPalm ? palmGrip : fist ? fistGrip : grip;
       const at = this.transforms[hand.index];
       this.grip.x = layout.tx + (at.x + x * at.cos - y * at.sin) * layout.sx;
       this.grip.y = layout.ty + (at.y + x * at.sin + y * at.cos) * layout.sy;
@@ -722,48 +748,11 @@
     }
 
     drawBody(ctx, sprites) {
-      const { drawOrder, spriteKeys, rig } = this.skeleton;
-      const profileWeight = Math.max(0, 1 - this.replacements.reduce((sum, layer) => sum + layer.weight, 0));
-      const drawCutout = (target, { art, x, y, heightScale, shear }) => {
-        target.save();
-        target.transform(1, 0, shear / heightScale, 1, x, y);
-        target.drawImage(sprites.normal[art.file.slice(0, -4)], 0, 0, art.size[0], art.size[1] * heightScale);
-        target.restore();
-      };
-      if (this.replacements[0].weight === 1) {
-        drawCutout(ctx, this.replacements[0]);
-        return;
-      }
-
-      // Blend the two opaque bodies before putting them over the room.
-      // Source-over at fractional opacity would expose the sofa through both.
-      const size = rig.heightPx;
-      const left = rig.rootPosition[0] - size;
-      const top = rig.rootPosition[1] - size;
-      if (!this.bodyCanvas) {
-        this.bodyCanvas = root.document.createElement('canvas');
-        this.bodyCanvas.width = this.bodyCanvas.height = size;
-      }
-      const body = this.bodyCanvas.getContext('2d');
-      body.clearRect(0, 0, size, size);
-      body.save();
-      body.scale(.5, .5);
-      body.translate(-left, -top);
-      if (profileWeight > 0) {
-        for (const joint of drawOrder) {
-          if (bodyParts.has(joint.name)) this.drawJoint(body, sprites, joint, spriteKeys);
-        }
-        body.globalCompositeOperation = 'destination-in';
-        body.globalAlpha = profileWeight;
-        body.fillRect(left, top, size * 2, size * 2);
-      }
-      body.globalCompositeOperation = 'lighter';
-      for (const replacement of this.replacements) {
-        body.globalAlpha = replacement.weight;
-        drawCutout(body, replacement);
-      }
-      body.restore();
-      ctx.drawImage(this.bodyCanvas, left, top, size * 2, size * 2);
+      const { art, x, y, heightScale, shear } = this.replacements[0];
+      ctx.save();
+      ctx.transform(1, 0, shear / heightScale, 1, x, y);
+      ctx.drawImage(sprites.normal[art.file.slice(0, -4)], 0, 0, art.size[0], art.size[1] * heightScale);
+      ctx.restore();
     }
 
     drawRearReach(ctx, sprites, attachments) {
@@ -773,8 +762,9 @@
       const dy = targetY - y;
       const axis = Math.atan2(gy, gx);
       const direction = Math.atan2(dy, dx);
-      const length = Math.hypot(dx, dy) / Math.hypot(gx, gy);
-      const width = Math.min(1, length);
+      const rawLength = Math.hypot(dx, dy) / Math.hypot(gx, gy);
+      const length = Math.max(.55, Math.min(1.12, rawLength));
+      const width = Math.max(.85, Math.min(1.04, length));
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(direction);
@@ -795,15 +785,16 @@
       ctx.restore();
     }
 
-    drawGripFront(ctx, sprites, side) {
+    drawGripFront(ctx, sprites, side, variant = 'hand_grip') {
       const { hand } = this.arms[side];
       const at = this.transforms[hand.index];
       const layout = this.layoutResult;
+      const sprite = variant ? (hand.part.variants?.[variant] || hand.part) : hand.part;
       ctx.save();
       ctx.translate(layout.tx + at.x * layout.sx, layout.ty + at.y * layout.sy);
       ctx.scale(layout.sx, layout.sy);
       ctx.rotate(at.angle);
-      this.gripFront(ctx, sprites, hand.part.variants.hand_grip, hand.part.shade);
+      this.gripFront(ctx, sprites, sprite, hand.part.shade);
       ctx.restore();
     }
 
@@ -820,7 +811,7 @@
     return part.variants?.[variant] || part;
   }
 
-  const api = { Actor, compile, solve, clips, silhouette, gripPoint, poseTime, broomPose, bodyPose, featherElbow };
+  const api = { Actor, compile, solve, clips, silhouette, gripPoint, poseTime, broomPose, bodyPose, bodyWindows, featherElbow, MAX_WRIST_DEG };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Puppet = api;
 })(globalThis);
