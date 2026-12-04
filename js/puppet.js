@@ -164,6 +164,7 @@
   const scared = { ...A(-122, -28, 18), ...B(-111, -47), torso: -8, head: 9 };
   const hop = { ...L(-67, 80, -12, 3, 14, -15), ...A(-78, -38), ...B(58, -28), torso: -12, head: 14, y: -45 };
   const lying = { ...L(-16, 30, -16, -29, 42, -14), ...A(-58, -24), ...B(25, -45), pelvis: -84, torso: -6, head: 7, y: 174, x: -13 };
+  const teaSip = { ...A(-92, -59, 25), torso: 2, head: 1 };
   const clips = {
     idle,
     walk: gait(.66, 86, 39, 20, 4),
@@ -191,7 +192,9 @@
       [.65, { ...lift, ...A(-29, -17) }], [1, {}]]),
     put_on_slippers: clip(1.6, [[0, {}], [.52, { ...lift, ...A(-35, -14) }],
       [.72, { ...floorPlace, ...A(-38, -14), torso: 55, head: -28 }], [1, {}]]),
-    drink_tea: clip(2.25, [[0, { ...A(-28, -58, -6.5) }], [.24, { ...A(-62, -45, 10), torso: 1, head: 2 }], [.44, { ...A(-86, -60, 19), torso: 2, head: 1 }], [.66, { ...A(-88, -58, 18), torso: 2, head: 2 }], [.85, { ...A(-54, -50, 6), torso: 1 }], [1, { ...A(-28, -58, -6.5) }]], true),
+    drink_tea: clip(2.25, [[0, { ...A(-28, -58, -6.5) }], [.24, { ...A(-62, -45, 10), torso: 1, head: 2 }],
+      [.44, teaSip], [.66, { ...teaSip, head: 2 }],
+      [.85, { ...A(-54, -50, 6), torso: 1 }], [1, { ...A(-28, -58, -6.5) }]], true),
     notice: clip(1.5, [[0, {}], [.2, { ...A(15, -41), ...B(-24, -31), torso: -9, head: 12, stretch: .02 }], [.62, { ...A(-9, -41), torso: 8, head: 10 }], [1, { torso: 12, head: 2 }]]),
     startle: clip(.30, [[0, {}],
       [.30, { ...A(-37, -53), ...B(12, -43), torso: -13, head: 14, y: -13, stretch: .028 }],
@@ -199,7 +202,7 @@
       [1, { ...A(-28, -63), torso: -4 }]]),
     scold: clip(1.2, [[0, { torso: -3, ...A(-28, -63) }], [.27, { torso: 8, head: 7, ...A(-74, -36, -6) }], [.62, { torso: 5, head: -5, ...A(-64, -46, -4) }], [1, { torso: 8, ...A(-70, -38, -6) }]]),
     trash_in_slippers: clip(.84, [[0, { ...crouch, y: 14, stretch: -.025 }], [.37, hop], [.59, { ...hop, y: -31, torso: 8 }], [.83, { ...hop, y: 9, stretch: -.04 }], [1, { ...crouch, y: 14 }]], true),
-    husks_in_sugar: clip(3.5, [[0, { ...A(-86, -60, 19), torso: 2, head: 1 }], [.08, { ...A(-84, -62, 18), torso: -8, head: -8, stretch: -.02 }], [.17, { ...A(-48, -42, -2), ...B(34, -18), torso: 16, head: 16, stretch: .035 }], [.5, { ...A(-34, -52, -4), torso: 8, head: -6 }], [1, { head: -5, torso: -2, ...A(-28, -58, -6.5) }]]),
+    husks_in_sugar: clip(3.5, [[0, teaSip], [.08, { ...A(-84, -62, 18), torso: -8, head: -8, stretch: -.02 }], [.17, { ...A(-48, -42, -2), ...B(34, -18), torso: 16, head: 16, stretch: .035 }], [.5, { ...A(-34, -52, -4), torso: 8, head: -6 }], [1, { head: -5, torso: -2, ...A(-28, -58, -6.5) }]]),
     glue_on_remote: clip(.71, [[0, { ...A(-56, -24, -6), ...B(-38, -56), torso: -8, head: 12 }], [.28, { ...A(-76, -54, -14), ...B(-24, -64), torso: -12, head: -8 }], [.67, { ...A(-44, -28, 12), ...B(28, -36), torso: 6, head: 4 }], [1, { ...A(-56, -24, -6), ...B(-38, -56), torso: -8, head: 12 }]], true),
     slip: clip(1, [[0, { torso: 10, y: 6 }], [.23, { ...L(-59, 22, 31, -48, 53, -5), ...A(-137, -21), ...B(-109, -39), pelvis: -31, y: -37, x: 47 }], [.47, { ...lying, pelvis: -74, y: 140, stretch: .037 }], [.58, { ...lying, y: 177, stretch: -.05 }], [.72, { ...lying, y: 155 }], [1, lying]]),
     banana_recover: clip(2.5, [[0, lying], [.35, { ...crouch, ...A(14, -32), pelvis: -20, y: 90, stretch: -.025 }], [.68, { ...A(-45, -36), torso: 8, head: -10 }], [1, {}]]),
@@ -258,6 +261,27 @@
     out[0] = (sprite.grip?.[0] ?? sprite.size[0] * .64) - sprite.pivot[0];
     out[1] = (sprite.grip?.[1] ?? sprite.size[1] * .51) - sprite.pivot[1];
     return out;
+  }
+
+  function spriteBounds(layout, joint, sprite, points, mirror = false) {
+    const { tx, ty, sx, sy } = layout;
+    const [px, py] = sprite.pivot;
+    const [width, height] = sprite.size;
+    let left = Infinity;
+    let right = -Infinity;
+    let top = Infinity;
+    let bottom = -Infinity;
+    for (const point of points || [[0, 0], [width, 0], [width, height], [0, height]]) {
+      const x = (point[0] - px) * (mirror ? -1 : 1);
+      const y = point[1] - py;
+      const worldX = tx + (joint.x + x * joint.cos - y * joint.sin) * sx;
+      const worldY = ty + (joint.y + x * joint.sin + y * joint.cos) * sy;
+      left = Math.min(left, worldX);
+      right = Math.max(right, worldX);
+      top = Math.min(top, worldY);
+      bottom = Math.max(bottom, worldY);
+    }
+    return { left, right, top, bottom, x: (left + right) / 2, y: (top + bottom) / 2 };
   }
 
   const bodyWindows = {
@@ -687,6 +711,13 @@
       solve(this.skeleton, pose, this.transforms, this.replacements);
     }
 
+    headBounds(head) {
+      const { byName, spriteKeys } = this.skeleton;
+      const { part, index } = byName.head;
+      const sprite = variantOf(part, 'head', head);
+      return spriteBounds(this.layoutResult, this.transforms[index], sprite, this.art?.[spriteKeys.get(sprite)], part.mirrorX);
+    }
+
     gripPosition(layout, side, openPalm = false, fist = false) {
       if (side === 'near' && this.rearReach) {
         this.grip.x = layout.tx + this.rearReach.targetX * layout.sx;
@@ -811,7 +842,7 @@
     return part.variants?.[variant] || part;
   }
 
-  const api = { Actor, compile, solve, clips, silhouette, gripPoint, poseTime, broomPose, bodyPose, bodyWindows, featherElbow, MAX_WRIST_DEG };
+  const api = { Actor, compile, solve, clips, silhouette, spriteBounds, gripPoint, poseTime, broomPose, bodyPose, bodyWindows, featherElbow, MAX_WRIST_DEG };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Puppet = api;
 })(globalThis);

@@ -6,6 +6,7 @@
   var Audio = root.GameAudio;
   var I18N = root.I18N;
   var Icons = root.GameIcons;
+  var Onboarding = root.Onboarding;
 
 
   // DOM references
@@ -27,8 +28,19 @@
   var btnStart = document.getElementById('btn-start');
   var btnHowToPlay = document.getElementById('btn-how-to-play');
   var btnTutorialClose = document.getElementById('btn-tutorial-close');
+  var btnTutorialReplay = document.getElementById('btn-tutorial-replay');
   var btnPlayAgain = document.getElementById('btn-play-again');
   var btnToTitle = document.getElementById('btn-to-title');
+  var coach = document.getElementById('coach');
+  var coachText = document.getElementById('coach-text');
+  var coachDots = document.getElementById('coach-dots');
+  var coachDirection = document.getElementById('coach-direction');
+  var coachHighlight = document.getElementById('coach-highlight');
+  var coachAnnouncement = document.getElementById('coach-announcement');
+  var btnCoachOk = document.getElementById('btn-coach-ok');
+  var btnCoachSkip = document.getElementById('btn-coach-skip');
+  var coachTexts = I18N.onboarding;
+  var prankSpots = Object.values(Logic.HOTSPOTS).filter(spot => spot.kind === 'prank_target');
 
   var itemArt = { superglue: 'superglue', broom: 'broom', trash_bag: 'trash_bag',
     husks: 'husks_dustpan', banana_peel: 'banana_peel' };
@@ -62,6 +74,9 @@
   var renderer = new Render.Renderer(canvas);
   var speedMultiplier = parseSpeedFromUrl();
   var tutorialOpen = false;
+  var onboardingPreference = Onboarding.createPreference(() => root.localStorage);
+  var onboarding = { current: null };
+  var replayConfirm = {};
   var loggedFrameErrors = {};
 
   var feedbackTimeout = null;
@@ -110,6 +125,14 @@
     btnStart.textContent = I18N.buttons.start;
     btnHowToPlay.textContent = I18N.buttons.howToPlay;
     btnTutorialClose.textContent = I18N.buttons.understood;
+    btnTutorialReplay.textContent = coachTexts.replay;
+    buildReplayConfirm();
+    btnCoachOk.textContent = coachTexts.acknowledge;
+    btnCoachSkip.textContent = coachTexts.skip;
+    coachDirection.appendChild(Icons.createIcon('act_walk'));
+    for (var step = 0; step < Onboarding.LAST_STEP; step++) {
+      coachDots.appendChild(document.createElement('span'));
+    }
     btnPlayAgain.textContent = I18N.buttons.playAgain;
     btnToTitle.textContent = I18N.buttons.toTitle;
 
@@ -175,6 +198,7 @@
       var cell = document.createElement('button');
       cell.type = 'button';
       cell.className = 'map-cell';
+      if (zone.id === 'hallway') cell.id = 'map-hallway';
       if (index < Logic.ZONES.length - 1) cell.classList.add('has-door');
       cell.dataset.room = zone.id;
 
@@ -207,7 +231,7 @@
         if (tutorialOpen) return;
         if (root.FloorMap.walkToRoom(Logic, state, zone.id)) {
           cancelPendingWaiter('user_input');
-          processEvents();
+          processEvents({ type: 'room_order' });
         }
       });
       cardsWrap.appendChild(cell);
@@ -407,13 +431,16 @@
       return I18N.hints.finale;
     }
     if (state.neighbour.noticeTimer > 0) {
-      return I18N.hints.noticed;
+      return onboarding.prompt && !tutorialOpen ? I18N.neighbourStatus.noticed : I18N.hints.noticed;
     }
     if (state.player.hiddenIn) {
       return I18N.hints.hiding;
     }
     if (state.player.yielding && state.player.yielding.elapsed > 0.3) {
       return I18N.hints.yielding;
+    }
+    if (onboarding.prompt && !tutorialOpen) {
+      return I18N.mapNeighbour + ' · ' + I18N.neighbourStatus[root.FloorMap.getNeighbourStatus(state)];
     }
     if (state.selectedItem && I18N.hints.items[state.selectedItem]) {
       return I18N.hints.items[state.selectedItem];
@@ -503,8 +530,10 @@
     btnHelp.hidden = !isPlaying;
     screenResults.hidden = !isResults;
     screenTutorial.hidden = !tutorialOpen;
+    if (!tutorialOpen && !replayConfirm.el.hidden) setReplayConfirm(false);
     if (!isPlaying || tutorialOpen) renderer.pointer = null;
     stageWrap.classList.toggle('playing', isPlaying);
+    if (!isPlaying || tutorialOpen) hideCoach();
     if (!isPlaying) portraitsPositioned = false;
     updateStageScale();
   }
@@ -568,6 +597,8 @@
     Logic.drainEvents(state);
     renderer.reset(state);
     tutorialOpen = false;
+    onboarding = { current: onboardingPreference.start() };
+    updateOnboarding([]);
     lastInventoryKey = '';
     lastHintText = '';
     mapKey = '';
@@ -593,13 +624,15 @@
       state[keys[i]] = fresh[keys[i]];
     }
     renderer.reset(state);
+    updateOnboarding([]);
     tutorialOpen = false;
     clearToast();
     syncScreens();
   }
 
-  function processEvents() {
+  function processEvents(order) {
     var events = Logic.drainEvents(state);
+    updateOnboarding(order ? events.concat(order) : events);
     var caughtThisTick = false;
 
     for (var i = 0; i < events.length; i++) {
@@ -738,8 +771,240 @@
 
   function issueUserInteract(hotspotId) {
     cancelPendingWaiter('user_input');
-    Logic.commandInteract(state, hotspotId);
-    processEvents();
+    var result = Logic.commandInteract(state, hotspotId);
+    processEvents(result.action === 'walking' ? { type: 'walk_order' } : undefined);
+  }
+
+  function updateOnboarding(events) {
+    if (onboarding.current) {
+      var available = prankSpots.filter(spot => Logic.isHotspotActionable(state, spot.id));
+      var prank = available.find(spot => spot.requiredItem === state.selectedItem) || available[0];
+      onboarding = Onboarding.advance(onboarding.current, {
+        ...state,
+        inNeighbourFlat: Logic.ZONES_BY_ID[state.player.zone].neighbourFlat,
+        prankTarget: prank?.id
+      }, events);
+      if (onboarding.remember) onboardingPreference.remember(onboarding.remember);
+    }
+    renderer.onboardingHoldsCamera = Boolean(onboarding.holdCamera);
+  }
+
+  // The coach recomputes its layout only when its inputs change: at once for a new step, text,
+  // urgency or viewport, and at most COACH_LAYOUT_INTERVAL ms apart while the camera moves.
+  var COACH_LAYOUT_INTERVAL = 100;
+  var COACH_ROUND = 4;
+  var coachMetrics = { key: '' };
+  var coachLayout = { structural: '', movement: '', at: 0 };
+  var coachShownStep = 0;
+  var coachRing = '';
+
+  // The restart confirmation lives inside the rules card instead of a browser modal.
+  function buildReplayConfirm() {
+    var actions = btnTutorialReplay.parentElement;
+    replayConfirm.el = document.createElement('div');
+    replayConfirm.el.className = 'tutorial-confirm';
+    replayConfirm.el.hidden = true;
+    var message = document.createElement('p');
+    message.className = 'tutorial-confirm-text';
+    message.textContent = coachTexts.confirmReplay;
+    var buttons = document.createElement('div');
+    buttons.className = 'card-actions';
+    replayConfirm.yes = document.createElement('button');
+    replayConfirm.yes.type = 'button';
+    replayConfirm.yes.className = 'btn-primary';
+    replayConfirm.yes.textContent = coachTexts.confirmYes;
+    replayConfirm.no = document.createElement('button');
+    replayConfirm.no.type = 'button';
+    replayConfirm.no.className = 'btn-secondary';
+    replayConfirm.no.textContent = coachTexts.confirmNo;
+    buttons.append(replayConfirm.yes, replayConfirm.no);
+    replayConfirm.el.append(message, buttons);
+    replayConfirm.actions = actions;
+    actions.after(replayConfirm.el);
+    replayConfirm.yes.addEventListener('click', function () {
+      Audio.unlock();
+      setReplayConfirm(false);
+      onboardingPreference.replay();
+      startSession(true);
+    });
+    replayConfirm.no.addEventListener('click', function () {
+      setReplayConfirm(false);
+      btnTutorialReplay.focus();
+    });
+  }
+
+  function setReplayConfirm(open) {
+    replayConfirm.el.hidden = !open;
+    replayConfirm.actions.hidden = open;
+    if (open) replayConfirm.no.focus();
+  }
+
+  function hideCoach() {
+    coach.hidden = true;
+    coachHighlight.hidden = true;
+    coachAnnouncement.textContent = '';
+    coachShownStep = 0;
+    coachRing = '';
+    coachLayout.structural = '';
+    coachLayout.movement = '';
+  }
+
+  function coachTarget(target, view, radius) {
+    if (target.kind === 'dom') {
+      return { box: document.getElementById(target.id).getBoundingClientRect(), direction: 0 };
+    }
+    var point = target.id === 'floor'
+      ? renderer.floorPosition(state.player.x + Logic.ROOM_WIDTH * .18, .35)
+      : renderer.markerPosition(target.id);
+    var direction = point.x < radius ? -1 : point.x > renderer.width - radius ? 1 : 0;
+    var x = view.left + Math.max(radius, Math.min(renderer.width - radius, point.x));
+    var y = view.top + point.y;
+    return {
+      box: { left: x - radius, right: x + radius, top: y - radius, bottom: y + radius },
+      direction,
+      outsideStage: point.y < renderer.stageTop || point.y > renderer.stageBottom
+    };
+  }
+
+  function coachSize(compact) {
+    coach.classList.toggle('compact', compact);
+    var { width, height } = coach.getBoundingClientRect();
+    return { width: width, height: height };
+  }
+
+  function coachObstacles(view, radius, gap) {
+    var dock = document.getElementById('hud-dock');
+    var panels = [document.getElementById('top-controls')];
+    if (dock.getClientRects().length) panels.push(dock);
+    else panels.push(hintTextEl.parentElement, inventoryTitleEl.parentElement, mapEl);
+    var obstacles = panels.map(el => el.getBoundingClientRect());
+    var actor = renderer.frames.tima;
+    var head = renderer.visibleHead(actor);
+    if (head) {
+      // Include Tima's stride and reach below the rendered head.
+      var margin = radius * 1.5;
+      obstacles.push({
+        left: view.left + renderer.originX + Math.min(head.left, actor.layout.supportX) * renderer.scale - margin,
+        right: view.left + renderer.originX + Math.max(head.right, actor.layout.supportX) * renderer.scale + margin,
+        top: view.top + renderer.originY + head.top * renderer.scale,
+        bottom: view.top + renderer.originY + actor.ground * renderer.scale + gap
+      });
+    } else if (state.player.hiddenIn) {
+      var hiding = renderer.markerPosition(state.player.hiddenIn);
+      obstacles.push({ left: view.left + hiding.x - radius, right: view.left + hiding.x + radius,
+        top: view.top + hiding.y - radius, bottom: view.top + hiding.y + radius });
+    }
+    return obstacles;
+  }
+
+  function renderCoach() {
+    var prompt = onboarding.prompt;
+    if (!prompt || tutorialOpen) {
+      if (!coach.hidden || !coachHighlight.hidden) hideCoach();
+      return;
+    }
+
+    var step = onboarding.current.step;
+    var viewportKey = [root.innerWidth, root.innerHeight, renderer.width, renderer.height].join('x');
+    if (coachMetrics.key !== viewportKey) {
+      var styles = root.getComputedStyle(coach);
+      coachMetrics = {
+        key: viewportKey,
+        gap: parseFloat(styles.getPropertyValue('--space-2')),
+        radius: parseFloat(styles.getPropertyValue('--touch-min')) / 2,
+        stage: stageWrap.getBoundingClientRect(),
+        view: canvas.getBoundingClientRect()
+      };
+      coachLayout.structural = '';
+    }
+    var { gap, radius, stage, view } = coachMetrics;
+    var { box, direction, outsideStage } = coachTarget(prompt.target, view, radius);
+    var baseText = coachTexts[prompt.text];
+    var text = baseText;
+    var spot = Logic.HOTSPOTS[prompt.target.id];
+    if (direction && spot && prompt.target.kind === 'canvas') {
+      var room = Logic.ZONES_BY_ID[spot.zone];
+      var approach = state.player.zone === room.id
+        ? coachTexts.offscreenWalk
+        : coachTexts.offscreenRoom.replace('{room}', I18N.mapRooms[room.index].replace(/\u00ad/g, ''));
+      text += ' ' + approach;
+    }
+    var urgent = state.neighbour.noticeTimer > 0 && !prompt.text.startsWith('hide');
+    if (urgent) text = I18N.hints.noticed;
+
+    var toastEl = feedbackToastEl.classList.contains('is-visible') ? feedbackToastEl : null;
+    var showRing = !direction && !outsideStage && !urgent;
+    var structural = [step, text, Boolean(prompt.acknowledge), urgent, viewportKey].join('|');
+    var movement = [box.left, box.top, box.right, box.bottom].map(v => Math.round(v / COACH_ROUND))
+      .concat(direction, outsideStage, state.player.hiddenIn, Boolean(toastEl),
+        // The hero's place on screen moves with the camera even when he stands still.
+        Math.round((renderer.originX + state.player.x * renderer.scale) / COACH_ROUND)).join('|');
+    var now = performance.now();
+    var due = structural !== coachLayout.structural ||
+      (movement !== coachLayout.movement && now - coachLayout.at >= COACH_LAYOUT_INTERVAL);
+
+    if (due) {
+      if (structural !== coachLayout.structural) {
+        coachText.textContent = text;
+        btnCoachOk.hidden = !prompt.acknowledge;
+        var announced = step + ':' + prompt.text;
+        if (coachShownStep !== announced) {
+          // The live region is set once per instruction so it is not re-announced on every layout change.
+          coachAnnouncement.textContent = coachTexts.progress
+            .replace('{step}', step).replace('{total}', Onboarding.LAST_STEP).replace('{text}', baseText);
+          for (var i = 0; i < coachDots.children.length; i++) {
+            coachDots.children[i].classList.toggle('current', i === step - 1);
+          }
+          coachShownStep = announced;
+        }
+      }
+      coachDirection.hidden = !direction || urgent;
+      coachDirection.classList.toggle('left', direction < 0);
+      // While a step has a prompt the bubble is never hidden: it is measured visible and always placed.
+      coach.hidden = false;
+      var full = coachSize(false);
+      var compact = coachSize(true);
+      var obstacles = coachObstacles(view, radius, gap);
+      if (showRing) obstacles.push(box);
+      var placement = Onboarding.placeCoach({
+        stage: stage,
+        full: full,
+        compact: compact,
+        target: box,
+        obstacles: obstacles,
+        toast: toastEl && toastEl.getBoundingClientRect(),
+        gap: gap,
+        safeTop: document.getElementById('top-controls').getBoundingClientRect().bottom
+      });
+      coach.classList.toggle('compact', placement.compact);
+      coach.style.left = placement.left - stage.left + 'px';
+      coach.style.top = placement.top - stage.top + 'px';
+      coachLayout.structural = structural;
+      coachLayout.movement = movement;
+      coachLayout.at = now;
+    }
+
+    // The ring only writes styles, so it can follow the target on every frame.
+    var ring = showRing
+      ? [prompt.target.kind, box.left, box.top, box.right, box.bottom].map(v => typeof v === 'number' ? Math.round(v) : v).join('|')
+      : '';
+    if (ring !== coachRing) {
+      coachRing = ring;
+      coachHighlight.hidden = !showRing;
+      if (showRing) {
+        coachHighlight.classList.toggle('canvas-target', prompt.target.kind === 'canvas');
+        coachHighlight.style.left = box.left - stage.left + 'px';
+        coachHighlight.style.top = box.top - stage.top + 'px';
+        coachHighlight.style.width = box.right - box.left + 'px';
+        coachHighlight.style.height = box.bottom - box.top + 'px';
+      }
+    }
+  }
+
+  function coachAction(type) {
+    updateOnboarding([{ type: type }]);
+    syncHud();
+    renderCoach();
   }
 
   // ==================== INPUT BINDINGS ====================
@@ -773,6 +1038,22 @@
     syncScreens();
   });
 
+  btnTutorialReplay.addEventListener('click', function () {
+    var playing = state.phase === 'playing';
+    Audio.unlock();
+    if (playing) {
+      setReplayConfirm(true);
+      return;
+    }
+    onboardingPreference.replay();
+    tutorialOpen = false;
+    syncScreens();
+    btnStart.focus();
+  });
+
+  btnCoachOk.addEventListener('click', () => coachAction('acknowledge'));
+  btnCoachSkip.addEventListener('click', () => coachAction('skip'));
+
   btnPlayAgain.addEventListener('click', function () {
     Audio.unlock();
     startSession(true);
@@ -790,9 +1071,14 @@
   });
 
   document.addEventListener('keydown', function (ev) {
-    if (ev.key === 'Escape' && tutorialOpen) {
+    if (ev.key === 'Escape' && tutorialOpen && !replayConfirm.el.hidden) {
+      setReplayConfirm(false);
+      btnTutorialReplay.focus();
+    } else if (ev.key === 'Escape' && tutorialOpen) {
       tutorialOpen = false;
       syncScreens();
+    } else if (ev.key === 'Escape' && onboarding.current) {
+      coachAction('skip');
     } else if (ev.code === 'KeyM') {
       Audio.unlock();
       Audio.toggleMute();
@@ -812,8 +1098,8 @@
       issueUserInteract(hitId);
     } else if (renderer.inRoom(x, y)) {
       cancelPendingWaiter('user_input');
-      Logic.commandWalkTo(state, renderer.screenToWorldX(x), renderer.yToDepth(y));
-      processEvents();
+      var walked = Logic.commandWalkTo(state, renderer.screenToWorldX(x), renderer.yToDepth(y));
+      processEvents(walked ? { type: 'walk_order' } : undefined);
     }
   });
 
@@ -862,8 +1148,8 @@
           return;
         }
         cancelPendingWaiter('superseded');
-        Logic.commandWalkTo(state, hs.x, hs.depth);
-        processEvents();
+        var walked = Logic.commandWalkTo(state, hs.x, hs.depth);
+        processEvents(walked ? { type: 'walk_order' } : undefined);
 
         if (!state.player.yielding && !state.player.action && Math.abs(state.player.x - hs.x) <= 12) {
           state.player.x = hs.x;
@@ -890,7 +1176,7 @@
         }
         cancelPendingWaiter('superseded');
         var res = Logic.commandInteract(state, hotspotId);
-        processEvents();
+        processEvents(res.action === 'walking' ? { type: 'walk_order' } : undefined);
 
         if (!res.ok || !['walking', 'acting'].includes(res.action)) {
           resolve(res);
@@ -922,12 +1208,14 @@
       }
 
       var visualDt = (state.phase === 'playing' && !tutorialOpen) ? Math.min(0.25, simDt) : realDt;
+      renderer.paused = tutorialOpen;
       renderer.updateVisuals(state, visualDt, realDt);
       if (state.phase === 'results' && screenResults.hidden && !renderer.bump) syncScreens();
       renderer.doors.forEach(function (door, index) {
         mapCells[index].cell.classList.toggle('door-open', door.amount >= .125);
       });
       renderer.render(state);
+      renderCoach();
     } catch (err) {
       var errKey = (err && err.message) ? String(err.message) : String(err);
       if (!loggedFrameErrors[errKey]) {

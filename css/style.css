@@ -679,6 +679,80 @@ button:focus-visible {
 .feedback-toast.is-good { color: #ffe4a9; }
 .feedback-toast.is-warn { color: #ffb29a; }
 
+/* The coach shares the stage with the action. Only its buttons take input. */
+#coach, #coach-highlight {
+  position: absolute;
+  pointer-events: none;
+  z-index: 3;
+}
+#coach {
+  width: min(calc(var(--space-8) * 10), calc(100% - var(--space-4)));
+  padding: var(--space-2) var(--space-3) 0;
+  border-radius: var(--radius-lg);
+  background: var(--surface-panel);
+  box-shadow: inset 0 0 0 var(--space-1) var(--border-panel), 0 var(--space-1) var(--space-4) var(--surface-stage);
+  color: var(--on-dark);
+  font-size: var(--font-body-medium-size);
+  line-height: var(--font-body-medium-lh);
+}
+#coach.compact { width: min(calc(var(--space-8) * 7 + var(--space-2)), calc(100% - var(--space-4))); }
+.coach-message, .coach-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+#coach-dots { display: flex; gap: var(--space-1); margin-right: auto; }
+#coach-dots span {
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--border-cell);
+}
+#coach-dots .current { background: var(--gold); }
+#coach-direction { display: flex; color: var(--gold); order: 1; margin-left: auto; }
+#coach-direction.left { transform: scaleX(-1); order: -1; margin-left: 0; }
+#coach-text { margin: 0; }
+.coach-actions { justify-content: flex-end; flex-wrap: wrap; }
+.coach-actions button {
+  pointer-events: auto;
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding-inline: var(--space-2);
+  background: transparent;
+  color: var(--gold);
+  font-size: var(--font-label-medium-size);
+  line-height: var(--font-label-medium-lh);
+}
+.coach-actions button:hover, .coach-actions button:focus-visible { background: var(--surface-slot); }
+#btn-coach-ok { font-weight: 700; }
+#coach-highlight {
+  border-radius: var(--radius-md);
+  box-shadow: inset 0 0 0 var(--space-1) var(--focus-ring);
+}
+#coach-highlight.canvas-target { border-radius: var(--radius-full); }
+#coach-highlight.canvas-target::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 var(--space-1) var(--gold);
+  animation: coach-pulse 1.6s ease-out infinite;
+}
+@keyframes coach-pulse {
+  from { opacity: .75; transform: scale(.78); }
+  to { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #coach-highlight.canvas-target::after { animation: none; opacity: 0; }
+}
+#coach-announcement {
+  position: absolute;
+  inline-size: var(--space-1);
+  block-size: var(--space-1);
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
 /* ==================== OVERLAY CARDS ==================== */
 .overlay-screen {
   position: absolute;
@@ -768,6 +842,18 @@ button:focus-visible {
   margin: var(--space-4) 0 0;
 }
 .btn-secondary { filter: saturate(0.58); }
+
+/* Restart confirmation inside the rules card: two full-size buttons instead of a browser dialog. */
+.tutorial-confirm { margin: var(--space-4) 0 0; }
+.tutorial-confirm-text {
+  margin: 0;
+  font-size: var(--font-body-medium-size);
+  line-height: var(--font-body-medium-lh);
+}
+.tutorial-confirm .card-actions button {
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+}
 
 .card-heading {
   margin: 0 0 var(--space-2);

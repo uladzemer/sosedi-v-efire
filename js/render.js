@@ -52,6 +52,101 @@
     return canvas;
   }
 
+  const wardrobe = { left: 1094, right: 1262, top: 179, bottom: 378, seam: 1177,
+    faceX: 1123, faceY: 200, faceWidth: 108, faceHeight: 141 };
+
+  function cacheWardrobeOpening(room) {
+    if (!room) return null;
+    const { left, right, top, bottom, seam } = wardrobe;
+    const plate = buffer(right - left, bottom - top);
+    const ctx = plate.getContext('2d');
+    const sample = room.width / 1680;
+    const gap = new Path2D();
+    const leftEdge = [];
+    const rightEdge = [];
+    // Bend only the inside edges, returning to the painted seam at both tips.
+    for (let y = top; y < bottom; y += 1) {
+      const flare = Math.sin(Math.PI * (y - top) / (bottom - top)) ** 2;
+      const a = seam - 2 - 11 * flare;
+      const b = seam + 2 + 15 * flare;
+      const row = y - top;
+      leftEdge.push([a, y]);
+      rightEdge.push([b, y]);
+      if (flare < .015) {
+        ctx.drawImage(room, left * sample, y * sample, plate.width * sample, sample,
+          0, row, plate.width, 1);
+        continue;
+      }
+      const inner = ctx.createLinearGradient(a - left, 0, b - left, 0);
+      inner.addColorStop(0, '#6b3315');
+      inner.addColorStop(.22, '#35170b');
+      inner.addColorStop(.69, '#221209');
+      inner.addColorStop(.85, '#48220f');
+      inner.addColorStop(1, '#9c5423');
+      ctx.fillStyle = inner;
+      ctx.fillRect(Math.floor(a - left), row, Math.ceil(b - left) - Math.floor(a - left), 1);
+      ctx.drawImage(room, left * sample, y * sample, (seam - 2 - left) * sample, sample,
+        0, row, a - left, 1);
+      ctx.drawImage(room, (seam + 2) * sample, y * sample, (right - seam - 2) * sample, sample,
+        b - left, row, right - b, 1);
+    }
+    gap.moveTo(...leftEdge[0]);
+    for (const point of leftEdge) gap.lineTo(...point);
+    for (const point of rightEdge.reverse()) gap.lineTo(...point);
+    gap.closePath();
+    const fade = ctx.createLinearGradient(0, 0, 0, plate.height);
+    fade.addColorStop(0, 'transparent');
+    fade.addColorStop(.14, 'black');
+    fade.addColorStop(.86, 'black');
+    fade.addColorStop(1, 'transparent');
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.fillStyle = fade;
+    ctx.fillRect(0, 0, plate.width, plate.height);
+    return { plate, gap };
+  }
+
+  function cacheWardrobeFeatures(face) {
+    if (!face) return null;
+    const atlas = buffer(face.width, face.height);
+    const ctx = atlas.getContext('2d');
+    const cell = face.width / 4;
+    // Trace the exposed forelock, rims and nose in the source atlas coordinates.
+    const curls = new Path2D();
+    curls.moveTo(24, 22);
+    curls.bezierCurveTo(46, -4, 107, -2, 120, 17);
+    curls.bezierCurveTo(128, 26, 117, 44, 105, 53);
+    curls.bezierCurveTo(92, 58, 87, 70, 76, 73);
+    curls.bezierCurveTo(64, 79, 54, 66, 43, 65);
+    curls.bezierCurveTo(31, 64, 17, 38, 24, 22);
+    curls.closePath();
+    const features = new Path2D();
+    features.moveTo(10, 126);
+    features.bezierCurveTo(11, 105, 27, 96, 45, 97);
+    features.bezierCurveTo(62, 97, 72, 109, 76, 120);
+    features.quadraticCurveTo(80, 116, 85, 120);
+    features.bezierCurveTo(89, 106, 101, 96, 116, 97);
+    features.bezierCurveTo(136, 97, 148, 111, 149, 131);
+    features.bezierCurveTo(150, 151, 134, 169, 108, 168);
+    features.bezierCurveTo(112, 188, 97, 201, 80, 202);
+    features.bezierCurveTo(62, 202, 48, 187, 52, 168);
+    features.bezierCurveTo(28, 170, 10, 152, 10, 126);
+    features.closePath();
+    for (let frame = 0; frame < 4; frame += 1) {
+      ctx.save();
+      ctx.translate(frame * cell, 0);
+      ctx.scale(cell / 160, face.height / 204);
+      ctx.save();
+      ctx.translate(0, 7);
+      ctx.clip(curls);
+      ctx.drawImage(face, frame * cell, 0, cell, face.height, 0, 0, 160, 204);
+      ctx.restore();
+      ctx.clip(features);
+      ctx.drawImage(face, frame * cell, 0, cell, face.height, 0, 0, 160, 204);
+      ctx.restore();
+    }
+    return atlas;
+  }
+
   function cacheCabinetUpperArm(image) {
     if (!image) return null;
     const canvas = cachedImage(image, image.width);
@@ -103,18 +198,18 @@
     superglue: 14, broom: 151, dustpan: 27, trash_bag: 56, trash_bag_torn: 64, husks_pile: 13,
     husks_dustpan: 19, slippers: 24, slippers_trash: 24, banana_peel: 15, sugar_bowl: 26,
     sugar_bowl_husks: 26, tv_remote: 21, tv_remote_glue: 21, seed_bowl: 17,
-    seed_cone: 33, tea_glass: 28, wardrobe_eyes: 111, curtain_feet: 12
+    seed_cone: 33, tea_glass: 28
   };
   const markerOffset = {
     superglue: 13, kitchen_bin: 20, broom_dustpan: 72, trash_bag: 31, sugar_bowl: 19,
-    tv_remote: 14, slippers: 15, hallway_floor: 8, seed_husks: 17, chute: 10, wardrobe: 0, curtain: 0
+    tv_remote: 14, slippers: 15, hallway_floor: 8, seed_husks: 17, chute: 10, wardrobe: -H * .122, curtain: 0
   };
   const hotspotIds = Object.keys(HOTSPOTS);
   const hotspotAvailable = (state, id) => HOTSPOTS[id].kind === 'prop'
     ? logic.isHotspotVisible(state, id) : logic.isHotspotActionable(state, id);
   const fxInfo = {
     dust_puff: [5, 24], impact_star: [4, 70], steam_puff: [5, 26],
-    anger_steam: [4, 25], sweat_drops: [3, 20], sparkle: [4, 32],
+    anger_steam: [4, 25], sweat_drops: [3, 14], sparkle: [4, 32],
     exclaim: [1, 34], heart: [1, 27], laugh_burst: [4, 46]
   };
   // These two atlases contain individual debris cutouts instead of animation frames.
@@ -131,6 +226,7 @@
   const markerShift = { seed_husks: 82 };
   // Source rectangles trim transparent room-sized margins. Destination
   // rectangles leave room for props, routine stops and the open door leaves.
+  const IDLE_WATCH_SECONDS = 1.5;
   const foreground = {
     player_flat: [[0, 559, 275, 386], [.02, .64, .135, .36]],
     landing: [[1427, 656, 252, 289], [.528, .83, .112, .17]],
@@ -141,11 +237,7 @@
 
   const crowdCell = 288;
   const crowdCoats = ['#ad772f', '#63766b', '#754e59', '#85715f', '#656b78', '#a8583d', '#568178', '#8b633f'];
-  // Rightmost opaque pixel of each of 32 equal-height bands in curtain_drape.webp.
-  const drapeEdges = [
-    480, 469, 458, 449, 434, 408, 384, 358, 319, 271, 186, 167, 209, 237, 254, 268,
-    281, 297, 312, 324, 333, 345, 353, 363, 370, 378, 385, 387, 403, 411, 423, 429
-  ];
+
 
   function valanceTiles(width, height, aspect) {
     const count = Math.max(1, Math.ceil(width / (height * aspect)));
@@ -204,19 +296,7 @@
     ctx.shadowBlur = shadow * dpr;
     ctx.shadowOffsetX = shadow * .42 * dpr;
     ctx.drawImage(cloth, 0, 0);
-
-    // Use the registered silhouette so loading art from file:// requires no canvas readback.
-    const edge = new Float32Array(Math.ceil(height));
-    for (let y = Math.floor(top); y < edge.length; y++) {
-      let sourceY = (y - top) / scale;
-      if (sourceY >= image.height) {
-        const repeated = (sourceY - image.height) % (band * 2);
-        sourceY = image.height - Math.min(repeated, band * 2 - repeated);
-      }
-      const index = Math.max(0, Math.min(drapeEdges.length - 1, Math.floor(sourceY / image.height * drapeEdges.length)));
-      edge[y] = drapeEdges[index] * scale;
-    }
-    return { image: result, edge };
+    return { image: result };
   }
 
   function cacheValance(image, width, height, dpr) {
@@ -270,6 +350,25 @@
     superglue: [.36, .62], banana_peel: [.50, .30], husks_dustpan: [.82, .22],
     sugar_bowl: [.50, .88]
   };
+  const teaRim = [.375, .12];
+  const thoughtTailX = .028;
+
+  function headEffectPosition(head, width, height, side = 0) {
+    if (side) {
+      return {
+        x: (side < 0 ? head.left : head.right) + side * (width / 2 + 2),
+        y: head.top + (head.bottom - head.top) * .26
+      };
+    }
+    return { x: head.x, y: head.top - height / 2 - 5 };
+  }
+
+  function thoughtPosition(head, width, height, facing) {
+    // The last dot is at the lower left of the art. Extend the tail's diagonal to the crown.
+    const gap = 5;
+    const tailLead = (gap + height * .04) * .7;
+    return { x: head.x + facing * (tailLead - width * thoughtTailX), y: head.top - height - gap };
+  }
   const pickupContact = .25;
   const broomRestTilt = -.24;
   const broomRestBase = -.75;
@@ -372,6 +471,8 @@
       this.gagBeat = 0;
       this.gagImpacted = false;
       this.cameraFocus = 0;
+      this.idleSeconds = 0;
+      this.playerHasActed = false;
       this.clock = 0;
       this.audience = 'idle';
       this.audienceTimer = 0;
@@ -445,6 +546,11 @@
           this.front[zone.id] = crop;
         }
       }
+      this.wardrobeOpening = cacheWardrobeOpening(this.rooms.hallway);
+      this.wardrobeFeatures = cacheWardrobeFeatures(layers.props.wardrobe_peek);
+      // Pre-darkened copy for the face inside the gap: canvas filters are not available in every browser.
+      this.wardrobeShade = layers.props.wardrobe_peek &&
+        cachedImage(layers.props.wardrobe_peek, layers.props.wardrobe_peek.width, .42);
       this.walls = {
         ...layers.walls, end: cachedImage(layers.walls.end, width * PARTITION_WIDTH / W)
       };
@@ -792,6 +898,22 @@
       this.reach[id] = reach;
     }
 
+    // Once the hero has stood still (or sat in a hiding place) for a moment, the show follows the
+    // neighbour. The wait also lets the audience see where the hero hid before the camera leaves.
+    // Any new order (walk, action) brings the camera straight back. The opening shot stays
+    // on the hero until the player has given the first order.
+    watchesNeighbour(state, dt, staged = false) {
+      const p = state.player;
+      const busy = p.targetX !== null || p.action || p.pendingInteract || p.yielding || p.leavingFlat ||
+        p.caughtEffectTimer > 0;
+      if (busy) this.playerHasActed = true;
+      // A staged shot (finale, gag focus, cutaway) restarts the wait, so the camera settles on the hero first.
+      const held = staged || this.onboardingHoldsCamera || state.phase !== 'playing';
+      this.idleSeconds = busy || held ? 0 : this.idleSeconds + dt;
+      if (held) return false;
+      return this.playerHasActed && this.idleSeconds >= IDLE_WATCH_SECONDS;
+    }
+
     updateVisuals(state, dt, realDt) {
       this.clock += realDt;
       this.frameSeconds = realDt;
@@ -806,7 +928,8 @@
       this.scale = this.baseScale;
       const viewLeft = this.width / (2 * this.scale);
       const lookAhead = p.targetX === null || p.yielding ? 0 : Math.max(-62, Math.min(62, (p.targetX - p.x) * .28));
-      const target = finale ? n.x : focus ? this.focusX : p.x + lookAhead;
+      const watching = this.watchesNeighbour(state, this.paused ? 0 : dt, Boolean(finale || focus || cutaway));
+      const target = finale || watching ? n.x : focus ? this.focusX : p.x + lookAhead;
       const endMargin = PARTITION_WIDTH * .64;
       const minCamera = viewLeft - endMargin;
       const maxCamera = WORLD_WIDTH - viewLeft + endMargin;
@@ -827,7 +950,7 @@
         this.camera = clampCamera(p.x);
         this.cutawayRejoined = false;
       } else {
-        this.camera += (clampCamera(target) - this.camera) * (1 - Math.exp(-realDt * (focus ? 12 : 8)));
+        this.camera += (clampCamera(target) - this.camera) * (1 - Math.exp(-realDt * (focus ? 12 : watching ? 3 : 8)));
       }
       this.camera = Math.max(minCamera, Math.min(maxCamera, this.camera));
       const shake = this.reducedMotion.matches ? 0 : Math.sin(this.clock * 107) * this.shake * 15;
@@ -988,6 +1111,10 @@
       };
     }
 
+    floorPosition(x, depth) {
+      return { x: this.originX + x * this.scale, y: this.originY + floorY(depth) * this.scale };
+    }
+
     propX(id) { return HOTSPOTS[id].x + (markerShift[id] || 0); }
 
     setPointer(x, y, pointerType) {
@@ -1044,11 +1171,70 @@
       if (highlight) ctx.restore();
     }
 
+    drawWardrobeHide(x, neighbourX, time) {
+      const face = layers.props.wardrobe_peek;
+      const opening = this.wardrobeOpening;
+      const features = this.wardrobeFeatures;
+      if (!opening || !features) return;
+      let frame = 0;
+      if (time !== null) {
+        const blink = time % 3.7;
+        frame = neighbourX < x ? 1 : 2;
+        if (blink >= 3.27 && blink < 3.48) frame = 3;
+      }
+      const bob = time === null ? 0 : Math.sin(time * 4.2) * 1.7;
+      const cell = face.width / 4;
+      const { left, top, faceX, faceY, faceWidth, faceHeight } = wardrobe;
+      const sprite = [frame * cell, 0, cell, face.height, faceX, faceY + bob, faceWidth, faceHeight];
+      const ctx = this.ctx;
+      ctx.save();
+      ctx.translate(x - W * .7, 0);
+      ctx.scale(W / 1680, H / 945);
+      ctx.drawImage(opening.plate, left, top);
+      ctx.save();
+      ctx.clip(opening.gap);
+      ctx.globalAlpha = .44;
+      ctx.drawImage(this.wardrobeShade, ...sprite);
+      ctx.restore();
+      // Only the raised features cross the bevel and cast a shadow on the doors.
+      ctx.shadowColor = 'rgba(57,25,11,.7)';
+      ctx.shadowOffsetX = 1.2 * this.dpr;
+      ctx.shadowOffsetY = 1.6 * this.dpr;
+      ctx.shadowBlur = 4 * this.dpr;
+      ctx.drawImage(features, ...sprite);
+      ctx.restore();
+    }
+
+    drawCurtainHide(x, time) {
+      const cloth = layers.props.curtain_bulge;
+      const legs = layers.props.curtain_legs;
+      if (!cloth || !legs) return;
+      const ctx = this.ctx;
+      const sway = time === null ? 0 : Math.sin(time * 3.8);
+      const shuffle = time === null ? 0 : Math.sin(time * 2.4) ** 7;
+      ctx.save();
+      ctx.translate(x - W * .81, 0);
+      ctx.scale(W / 1680, H / 945);
+      ctx.drawImage(this.shadow, 1220, 773, 286, 38);
+      const half = legs.width / 2;
+      const left = Math.max(0, shuffle);
+      const right = Math.max(0, -shuffle);
+      ctx.drawImage(this.shadow, 1299, 806, 124, 22);
+      ctx.drawImage(legs, 0, 0, half, legs.height, 1305 - 4 * left, 746 - 2 * left, 56, 76);
+      ctx.drawImage(legs, half, 0, half, legs.height, 1361 + 4 * right, 746 - 2 * right, 56, 76);
+      // Anchor the blend to the hanging folds and let only the hem travel.
+      ctx.translate(1210, 456);
+      ctx.transform(1, 0, sway * .014, 1 + sway * .008, 0, 0);
+      ctx.drawImage(cloth, 0, 0, 300, 343);
+      ctx.restore();
+    }
+
     drawProps(state, lo, hi) {
       const p = state.pranks;
       const world = state.world;
       const lifting = this.tima.name === 'pick_up' && this.tima.sampleTime < pickupContact;
       const placing = this.tima.name === 'place' && this.tima.sampleTime < placeContact;
+      const hideTime = this.reducedMotion.matches ? null : root.Puppet.poseTime(this.clock);
       for (const id of hotspotIds) {
         const x = this.propX(id);
         if (x < lo || x > hi) continue;
@@ -1090,10 +1276,10 @@
             }
             break;
           case 'wardrobe':
-            if (state.player.hiddenIn === id && this.actionTimer <= .05) this.prop('wardrobe_eyes', x, H * .686);
+            if (state.player.hiddenIn === id && this.actionTimer <= .05) this.drawWardrobeHide(x, state.neighbour.x, hideTime);
             break;
           case 'curtain':
-            if (state.player.hiddenIn === id && this.actionTimer <= .05) this.prop('curtain_feet', x, H * .821);
+            if (state.player.hiddenIn === id && this.actionTimer <= .05) this.drawCurtainHide(x, hideTime);
             break;
         }
         if (sprite) this.prop(sprite, x, propY[id],
@@ -1237,9 +1423,11 @@
         const id = pose === 'sit_tv' ? 'tv_remote' : 'tv_remote_glue';
         this.heldProp(this.zhora, name, ctx, sprite, id, 78, handAnchors[id], 1.72, false);
       } else if (pose === 'drink_tea' || pose === 'husks_in_sugar') {
-        this.heldProp(this.zhora, name, ctx, sprite, 'tea_glass', 92, handAnchors.tea_glass, Math.PI / 2, false, () => {
+        this.heldProp(this.zhora, name, ctx, sprite, 'tea_glass', 92, handAnchors.tea_glass, Math.PI / 2, false, (width, height, angle) => {
           const steam = elapsed % 1.06 / 1.06;
-          this.effect('steam_puff', -30, -56 - steam * 22, steam, .65, ctx, 54);
+          ctx.translate(width * (teaRim[0] - handAnchors.tea_glass[0]), height * (teaRim[1] - handAnchors.tea_glass[1]));
+          ctx.rotate(-angle);
+          this.effect('steam_puff', 0, -12 - steam * 22, steam, .65, ctx, 40);
         });
       } else if (pose === 'put_on_slippers' && this.slippersInHand()) {
         this.heldProp(this.zhora, name, ctx, sprite, 'slippers', 72, handAnchors.slippers, .22);
@@ -1270,9 +1458,10 @@
       const grip = root.Puppet.gripPoint(hand, this.itemGrip);
       ctx.translate(grip[0], grip[1]);
       const angle = actor.rearReach && name === 'near_hand' ? 0 : actor.transforms[actor.skeleton.byName[name].index].angle;
-      ctx.rotate(tilt - (upright ? angle : 0));
+      const rotation = tilt - (upright ? angle : 0);
+      ctx.rotate(rotation);
       ctx.drawImage(image, -width * anchor[0], -height * anchor[1], width, height);
-      if (effect) effect();
+      if (effect) effect(width, height, angle + rotation);
       ctx.restore();
       actor.gripFront(ctx, this.actors[actor === this.tima ? 'tima' : 'zhora'], hand,
         actor.skeleton.byName[name].part.shade);
@@ -1551,6 +1740,12 @@
       const sprites = id === 'zhora' && puppet.name === 'cabinet' && puppet.replacement
         ? this.zhoraCabinetSprites : this.actors[id];
       puppet.drawLayout(ctx, sprites, frame.head, hand, farHand, p ? this.attachPlayer : this.attachNeighbour);
+      if (p && this.state.neighbour.noticeTimer > 0) {
+        const head = puppet.headBounds(frame.head);
+        const progress = this.clock * 2 % 1;
+        this.headEffect('sweat_drops', head, progress, 1, -1);
+        this.headEffect('sweat_drops', head, progress, 1, 1);
+      }
       if (frame.seat) this.drawSofaArms();
       if (sweeping) this.drawBroom(frame);
       if (puppet.name === 'boil_kettle' && reach?.weight >= .93) this.drawKettleGrip(frame);
@@ -1653,11 +1848,33 @@
       ctx.globalAlpha = opacity;
     }
 
+    headEffect(id, head, progress, alpha = 1, side = 0) {
+      const image = layers.fx[id];
+      if (!image) return;
+      const [frames, height] = fxInfo[id];
+      const width = height * image.width / (frames * image.height);
+      const { x, y } = headEffectPosition(head, width, height, side);
+      const { ctx } = this;
+      if (side > 0) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(-1, 1);
+        this.effect(id, 0, 0, progress, alpha);
+        ctx.restore();
+      } else this.effect(id, x, y, progress, alpha);
+    }
+
+    visibleHead(frame) {
+      if (frame.visible && frame.onScreen && frame.prepared) return frame.puppet.headBounds(frame.head);
+    }
+
     drawEffects(state, lo, hi) {
       const n = state.neighbour;
-      const p = state.player;
+      const thinking = state.finale?.stage === 'think';
+      const angry = n.mode === 'angry' || (n.mode === 'scold' && this.zhora.name !== 'startle');
+      const neighbourHead = (thinking || angry || n.noticeTimer > 0) && this.visibleHead(this.frames.zhora);
       if (state.world.bagLocation === 'flight') this.drawTossedBag(n, state.finale.timer);
-      if (state.finale?.stage === 'think') this.drawThought(n, state.finale.timer);
+      if (thinking && neighbourHead) this.drawThought(neighbourHead, Math.sign(this.frames.zhora.layout.sx), state.finale.timer);
       for (const e of this.effects) {
         if (e.age < 0 || e.x < lo - 100 || e.x > hi + 100) continue;
         const t = e.age;
@@ -1679,18 +1896,13 @@
           ctx.restore();
         } else this.effect(e.id, x, y, progress, alpha);
       }
-      if (n.x > lo - 60 && n.x < hi + 60) {
-        if (n.noticeTimer > 0) this.effect('exclaim', n.x, floorY(n.depth) - 250, 0);
-        if (n.mode === 'angry' || (n.mode === 'scold' && this.zhora.name !== 'startle')) {
-          this.effect('anger_steam', n.x - n.facing * 12, floorY(n.depth) - 204, (this.clock * 1.6) % 1, .94);
-        }
-      }
-      if (n.noticeTimer > 0 && p.x > lo && p.x < hi) {
-        this.effect('sweat_drops', p.x - p.facing * 26, floorY(p.depth) - 192, this.clock * 2 % 1);
+      if (neighbourHead) {
+        if (n.noticeTimer > 0) this.headEffect('exclaim', neighbourHead, 0);
+        if (angry) this.headEffect('anger_steam', neighbourHead, (this.clock * 1.6) % 1, .94);
       }
     }
 
-    drawThought(actor, timer) {
+    drawThought(head, facing, timer) {
       const image = layers.fx.thought_chute;
       if (!image) return;
       const time = Math.floor(timer * 12 + 1e-8) / 12;
@@ -1698,16 +1910,17 @@
       const scale = (.75 + .25 * smooth(time / .32)) * (.6 + .4 * pop);
       const width = 152 * scale;
       const height = width * image.height / image.width;
-      const x = actor.x - 22;
-      const y = floorY(actor.depth) - 230 - height;
+      const { x, y } = thoughtPosition(head, width, height, facing);
       const { ctx } = this;
       ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(facing, 1);
       ctx.beginPath();
       const reveal = Math.min(1, (1 + Math.floor(time * 12)) / 4);
-      ctx.rect(x, y + height * (1 - reveal), width, height * reveal);
+      ctx.rect(0, height * (1 - reveal), width, height * reveal);
       ctx.clip();
       ctx.globalAlpha = pop;
-      ctx.drawImage(image, x, y, width, height);
+      ctx.drawImage(image, 0, 0, width, height);
       ctx.restore();
     }
 
@@ -1805,14 +2018,14 @@
       const w = this.width;
       const { drape, valance } = this.frameArt;
       if (drape) {
-        this.clearDrapeEdges(drape.edge);
+        // The stage curtains hang still; markers are drawn over them.
         const width = drape.image.width / this.dpr;
         const height = drape.image.height / this.dpr;
-        ctx.drawImage(drape.image, -this.leftDrapeShift, 0, width, height);
+        ctx.drawImage(drape.image, 0, 0, width, height);
         ctx.save();
         ctx.translate(w, 0);
         ctx.scale(-1, 1);
-        ctx.drawImage(drape.image, -this.rightDrapeShift, 0, width, height);
+        ctx.drawImage(drape.image, 0, 0, width, height);
         ctx.restore();
       }
       ctx.drawImage(valance, 0, 0, valance.width / this.dpr, valance.height / this.dpr);
@@ -1824,30 +2037,6 @@
         ctx.drawImage(lamp, (w - width) / 2, this.portrait ? 6 : 9, width, width * lamp.height / lamp.width);
       }
       this.drawAudience(still);
-    }
-
-    clearDrapeEdges(edge) {
-      this.leftDrapeShift = this.rightDrapeShift = 0;
-      const state = this.state;
-      if (state.phase !== 'playing' || state.finale) return;
-      const clearance = this.coarsePointer.matches || this.pointerType === 'touch' ? 27 : 23;
-      const reach = this.curtainWidth + clearance;
-      for (const id of hotspotIds) {
-        const x = this.originX + this.propX(id) * this.scale;
-        const right = x > this.width / 2;
-        const inset = right ? this.width - x : x;
-        if (inset >= reach || inset <= -clearance || !hotspotAvailable(state, id)) continue;
-        const y = this.originY + (propY[id] - markerOffset[id]) * this.scale;
-        if (y < this.stageTop || y > this.stageBottom) continue;
-        let cloth = 0;
-        for (let line = Math.max(0, Math.floor(y - clearance)); line <= y + clearance && line < edge.length; line++) {
-          cloth = Math.max(cloth, edge[line]);
-        }
-        // Let the sides settle back as each prop moves off camera.
-        const shift = (cloth + clearance - Math.max(0, inset)) * smooth(1 + inset / clearance);
-        if (right) this.rightDrapeShift = Math.max(this.rightDrapeShift, shift);
-        else this.leftDrapeShift = Math.max(this.leftDrapeShift, shift);
-      }
     }
 
     drawAudience(still) {
@@ -2248,9 +2437,15 @@
         if (zone.x1 < lo || zone.x0 > hi) continue;
         ctx.drawImage(this.lampGlow, zone.artX + W * .12, -48, W * .7, H * .92);
         ctx.fillStyle = 'rgba(255,230,178,.45)';
+        const peekX = zone.id === 'hallway' && state.player.hiddenIn === 'wardrobe' && this.actionTimer <= .05
+          ? this.propX('wardrobe') : Infinity;
         for (let i = 0; i < 12; i++) {
           const x = zone.artX + W * .18 + (i * 97 + this.clock * (3 + i % 4)) % (W * .64);
           const y = 42 + (i * 61 - this.clock * 7 % 260 + 260) % 260;
+          // Keep room glints from reading as specks on the seam or Tima's face.
+          const peekWidth = y >= wardrobe.top * plateScale && y <= wardrobe.bottom * plateScale
+            ? wardrobe.faceWidth * plateScale / 2 : 7;
+          if (Math.abs(x - peekX) < peekWidth) continue;
           ctx.fillRect(x, y, 1.9, 1.9);
         }
       }
@@ -2260,7 +2455,8 @@
         this.drawDoorway(seam, this.doors[seam.index], true);
       }
       if (this.bump && this.zhora.name === 'startle') {
-        this.effect('exclaim', zhora.actor.x, zhora.ground - 250, 0);
+        const head = this.visibleHead(zhora);
+        if (head) this.headEffect('exclaim', head, 0);
       }
       ctx.restore();
       ctx.drawImage(this.vignette, 0, 0, w, h);
@@ -2269,5 +2465,6 @@
     }
   }
 
-  root.GameRender = { Renderer, loadAssets, leafRegistration, displayDoorAmount, pullDoorStage, valanceTiles, audienceSeats, handAnchors };
+  root.GameRender = { Renderer, loadAssets, leafRegistration, displayDoorAmount, pullDoorStage, valanceTiles, audienceSeats,
+    handAnchors, headEffectPosition, thoughtPosition };
 })(window);

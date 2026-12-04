@@ -38,7 +38,8 @@ window.ASSETS = {
     "banana_peel": "assets/props/banana_peel.png",
     "broom": "assets/props/broom.png",
     "dustpan": "assets/props/dustpan.png",
-    "curtain_feet": "assets/props/curtain_feet.png",
+    "curtain_bulge": "assets/props/curtain_bulge.png",
+    "curtain_legs": "assets/props/curtain_legs.png",
     "husks_dustpan": "assets/props/husks_dustpan.png",
     "husks_pile": "assets/props/husks_pile.png",
     "seed_bowl": "assets/props/seed_bowl.png",
@@ -53,7 +54,7 @@ window.ASSETS = {
     "trash_bag_torn": "assets/props/trash_bag_torn.png",
     "tv_remote": "assets/props/tv_remote.png",
     "tv_remote_glue": "assets/props/tv_remote_glue.png",
-    "wardrobe_eyes": "assets/props/wardrobe_eyes.png"
+    "wardrobe_peek": "assets/props/wardrobe_peek.png"
   },
   "fx": {
     "thought_chute": "assets/fx/thought_chute.png",
